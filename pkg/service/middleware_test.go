@@ -57,3 +57,16 @@ func TestWrapAccessLogCapturesStatus(t *testing.T) {
 		t.Fatalf("got %v", line)
 	}
 }
+
+func TestWrapSetsRequestIDBeforeHandlerRuns(t *testing.T) {
+	captureLogs(t)
+	var seen string
+	h := Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen = RequestID(r.Context()) }))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+
+	if seen == "" || seen != rec.Header().Get("X-Request-ID") {
+		t.Fatalf("handler saw %q, header %q", seen, rec.Header().Get("X-Request-ID"))
+	}
+}
