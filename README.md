@@ -13,3 +13,11 @@ Event ticket booking system built as small Go services.
 Design: [ARCHITECTURE.md](ARCHITECTURE.md). Tickets: [.scratch/ticket-booking/issues/README.md](.scratch/ticket-booking/issues/README.md).
 
 Run `make build`, `make test`, `make lint`.
+
+Local stack: copy `.env.example` to `.env`, then `make up`, `make down`, `make reset` (also deletes volumes).
+
+| Thing | Port |
+|---|---|
+| Postgres | 5432 |
+| Redis | 6379 |
+| Floci (AWS) | 4566 |
