@@ -14,6 +14,8 @@ Design: [ARCHITECTURE.md](ARCHITECTURE.md). Tickets: [.scratch/ticket-booking/is
 
 Run `make build`, `make test`, `make lint`.
 
+Floci and Terraform check: `make smoke-tf`, results in [docs/floci-support.md](docs/floci-support.md).
+
 Local stack: copy `.env.example` to `.env`, then `make up`, `make down`, `make reset` (also deletes volumes).
 
 | Thing | Port |

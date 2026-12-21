@@ -1,4 +1,4 @@
-.PHONY: build test lint up down reset
+.PHONY: build test lint up down reset smoke-tf
 
 build:
 	go build ./...
@@ -18,3 +18,6 @@ down:
 
 reset:
 	docker compose down -v
+
+smoke-tf:
+	deploy/terraform/smoke/run.sh

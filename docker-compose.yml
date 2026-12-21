@@ -2,7 +2,7 @@ services:
   postgres:
     image: postgres:16
     env_file: .env
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["5432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./deploy/docker/postgres:/docker-entrypoint-initdb.d:ro
@@ -14,7 +14,7 @@ services:
 
   redis:
     image: redis:7
-    ports: ["127.0.0.1:6379:6379"]
+    ports: ["6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -23,8 +23,12 @@ services:
 
   floci:
     image: floci/floci
-    ports: ["127.0.0.1:4566:4566"]
-    volumes: [flocidata:/app/data]
+    ports: ["4566:4566"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - flocidata:/app/data
+    environment:
+      FLOCI_STORAGE_MODE: hybrid
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/4566"]
       interval: 5s
