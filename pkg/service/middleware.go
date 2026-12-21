@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Middleware log through slog.Default. Call slog.SetDefault(NewLogger(os.Stdout)) at startup.
+// Middleware log through slog.Default. Run sets it.
 
 // Wrap applies the standard middleware. LogRequests sits outside RecoverPanics so it logs the 500 from a panic.
 func Wrap(h http.Handler) http.Handler {
@@ -41,6 +41,9 @@ func LogRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
+		if r.URL.Path == "/healthz" && sw.status == http.StatusOK {
+			return
+		}
 		slog.InfoContext(r.Context(), "request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration_ms", time.Since(start).Milliseconds())
 	})
 }

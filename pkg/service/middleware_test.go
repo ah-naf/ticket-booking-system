@@ -70,3 +70,12 @@ func TestWrapSetsRequestIDBeforeHandlerRuns(t *testing.T) {
 		t.Fatalf("handler saw %q, header %q", seen, rec.Header().Get("X-Request-ID"))
 	}
 }
+
+func TestWrapSkipsHealthzAccessLog(t *testing.T) {
+	buf := captureLogs(t)
+	h := Wrap(http.HandlerFunc(Healthz))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/healthz", nil))
+	if buf.Len() != 0 {
+		t.Fatalf("healthz logged: %s", buf.String())
+	}
+}

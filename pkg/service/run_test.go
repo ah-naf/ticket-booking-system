@@ -32,7 +32,8 @@ func waitUp(t *testing.T, addr string) {
 func TestRunShutdownLetsInFlightRequestFinish(t *testing.T) {
 	addr := freeAddr(t)
 	started := make(chan struct{})
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := http.NewServeMux()
+	h.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		close(started)
 		time.Sleep(300 * time.Millisecond)
 		w.Write([]byte("done"))
@@ -67,7 +68,29 @@ func TestRunShutdownLetsInFlightRequestFinish(t *testing.T) {
 func TestRunReturnsListenError(t *testing.T) {
 	l, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer l.Close()
-	if err := Run(context.Background(), l.Addr().String(), http.NotFoundHandler(), time.Second); err == nil {
+	if err := Run(context.Background(), l.Addr().String(), http.NewServeMux(), time.Second); err == nil {
 		t.Fatal("want error for address in use")
 	}
+}
+
+func TestRunWrapsMux(t *testing.T) {
+	addr := freeAddr(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", Healthz)
+	go func() { runErr <- Run(ctx, addr, mux, time.Second) }()
+	waitUp(t, addr)
+
+	resp, err := http.Get("http://" + addr + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(b) != `{"status":"ok"}` || resp.Header.Get("X-Request-ID") == "" {
+		t.Fatalf("got %d %q", resp.StatusCode, b)
+	}
+	cancel()
+	<-runErr
 }

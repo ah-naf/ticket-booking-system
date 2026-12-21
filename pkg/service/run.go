@@ -3,18 +3,22 @@ package service
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
 )
 
-// Run serves h on addr until SIGINT, SIGTERM or ctx is done, then lets in-flight requests finish within timeout.
-func Run(ctx context.Context, addr string, h http.Handler, timeout time.Duration) error {
+// Run sets the JSON logger as the slog default, wraps mux with the standard middleware and
+// serves it on addr until SIGINT, SIGTERM or ctx is done. In-flight requests then get timeout to finish.
+func Run(ctx context.Context, addr string, mux *http.ServeMux, timeout time.Duration) error {
+	slog.SetDefault(NewLogger(os.Stdout))
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: Wrap(mux), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 
