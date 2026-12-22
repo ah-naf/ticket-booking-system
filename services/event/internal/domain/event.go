@@ -24,6 +24,17 @@ type Event struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Summary is the denormalized view of an event that the search index needs.
+type Summary struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	VenueName string    `json:"venue_name"`
+	City      string    `json:"city"`
+	Category  string    `json:"category"`
+	StartsAt  time.Time `json:"starts_at"`
+	MinPrice  int       `json:"min_price"`
+}
+
 // ValidateDetails checks everything except the seats. Venue, city and category are required because
 // event.created consumers need them.
 func (e Event) ValidateDetails() error {

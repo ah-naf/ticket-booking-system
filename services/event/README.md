@@ -53,3 +53,13 @@ curl -i -X PUT localhost:8081/events/1 -H 'Content-Type: application/json' -d '{
 ```
 
 Returns `200` with the updated event, `404` for an unknown id. A body with `seats` returns `400`, because the seat layout cannot be changed.
+
+## Internal event list
+
+```sh
+curl 'localhost:8081/internal/events?after_id=0&limit=100'
+```
+
+For services that rebuild their own copy, such as Search reindexing. Not exposed through the gateway: it must never route `/internal/**`.
+
+Returns events ordered by id: `{"events":[{"id","name","venue_name","city","category","starts_at","min_price"}],"next_after_id":N}`. Pass `next_after_id` as `after_id` for the next page. It is `null` on the last page. Default `limit` is 100, maximum 500 (larger values are capped).

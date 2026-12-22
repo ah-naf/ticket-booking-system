@@ -23,6 +23,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /events", h.create)
 	mux.HandleFunc("GET /events/{id}", h.get)
 	mux.HandleFunc("PUT /events/{id}", h.update)
+	// Internal: the gateway must never route /internal/**.
+	mux.HandleFunc("GET /internal/events", h.list)
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
@@ -122,4 +124,36 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	slog.ErrorContext(r.Context(), "event request", "err", err)
 	service.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	afterID, limit := int64(0), 100
+	q := r.URL.Query()
+	if v := q.Get("after_id"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			service.WriteError(w, http.StatusBadRequest, "invalid_param", "after_id must be a non-negative integer")
+			return
+		}
+		afterID = n
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			service.WriteError(w, http.StatusBadRequest, "invalid_param", "limit must be a positive integer")
+			return
+		}
+		limit = min(n, 500)
+	}
+	items, more, err := h.store.List(r.Context(), afterID, limit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	var next *int64
+	if more {
+		next = &items[len(items)-1].ID
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"events": items, "next_after_id": next})
 }

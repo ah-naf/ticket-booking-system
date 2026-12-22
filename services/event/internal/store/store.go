@@ -114,3 +114,32 @@ func (s *Store) Update(ctx context.Context, id int64, e domain.Event) error {
 	}
 	return tx.Commit(ctx)
 }
+
+// List returns up to limit summaries with id above afterID, ordered by id. more is true when another page follows.
+func (s *Store) List(ctx context.Context, afterID int64, limit int) (items []domain.Summary, more bool, err error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT e.id, e.name, v.name, v.city, e.category, e.starts_at,
+		        COALESCE((SELECT min(price) FROM seat_layout WHERE event_id = e.id), 0)
+		 FROM events e JOIN venues v ON v.id = e.venue_id
+		 WHERE e.id > $1 ORDER BY e.id LIMIT $2`, afterID, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	items = []domain.Summary{}
+	for rows.Next() {
+		var it domain.Summary
+		if err := rows.Scan(&it.ID, &it.Name, &it.VenueName, &it.City, &it.Category, &it.StartsAt, &it.MinPrice); err != nil {
+			return nil, false, err
+		}
+		it.StartsAt = it.StartsAt.UTC()
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if len(items) > limit {
+		return items[:limit], true, nil
+	}
+	return items, false, nil
+}

@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -126,5 +128,72 @@ func TestUpdateEvent(t *testing.T) {
 	}
 	if w := do("GET", "/events/1", ""); read(w).Name != "Jazz Night" {
 		t.Error("failed update changed the event")
+	}
+}
+
+func TestListEvents(t *testing.T) {
+	st := store.New(dbtest.New(t, "event", store.Migrations()))
+	mux := http.NewServeMux()
+	New(st).Register(mux)
+	for i := 1; i <= 250; i++ {
+		e := domain.Event{Name: fmt.Sprintf("event %d", i), Venue: "v", City: "c", Category: "k", StartsAt: time.Now().Add(time.Hour),
+			Seats: []domain.Seat{{Label: "B1", Price: 900 + i}, {Label: "A1", Price: 100 + i}}}
+		if _, err := st.Create(context.Background(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	type page struct {
+		Events      []domain.Summary `json:"events"`
+		NextAfterID *int64           `json:"next_after_id"`
+	}
+	fetch := func(query string) (int, page) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/internal/events"+query, nil))
+		var p page
+		json.Unmarshal(w.Body.Bytes(), &p)
+		return w.Code, p
+	}
+
+	var ids []int64
+	var sizes []int
+	query := "?limit=100"
+	for {
+		code, p := fetch(query)
+		if code != http.StatusOK {
+			t.Fatalf("%s: got %d", query, code)
+		}
+		sizes = append(sizes, len(p.Events))
+		for _, e := range p.Events {
+			ids = append(ids, e.ID)
+		}
+		if p.NextAfterID == nil {
+			break
+		}
+		query = fmt.Sprintf("?limit=100&after_id=%d", *p.NextAfterID)
+	}
+	if !reflect.DeepEqual(sizes, []int{100, 100, 50}) || len(ids) != 250 {
+		t.Fatalf("page sizes %v, %d ids", sizes, len(ids))
+	}
+	for i, id := range ids {
+		if id != int64(i+1) {
+			t.Fatalf("ids[%d] = %d, want %d", i, id, i+1)
+		}
+	}
+
+	_, p := fetch("?limit=1")
+	if e := p.Events[0]; e.Name != "event 1" || e.VenueName != "v" || e.City != "c" || e.Category != "k" || e.MinPrice != 101 || e.StartsAt.IsZero() {
+		t.Errorf("item: %+v", e)
+	}
+	if _, p := fetch(""); len(p.Events) != 100 {
+		t.Errorf("default limit: got %d", len(p.Events))
+	}
+	if _, p := fetch("?limit=9999"); len(p.Events) != 250 {
+		t.Errorf("limit clamped to 500: got %d", len(p.Events))
+	}
+	for _, bad := range []string{"?limit=0", "?limit=x", "?after_id=-1", "?after_id=x"} {
+		if code, _ := fetch(bad); code != http.StatusBadRequest {
+			t.Errorf("%s: got %d", bad, code)
+		}
 	}
 }
