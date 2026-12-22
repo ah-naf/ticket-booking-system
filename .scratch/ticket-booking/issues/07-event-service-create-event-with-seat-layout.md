@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] `POST /events` accepts name, venue, city, category, start time, and seats (label and price each). Returns 201 with the event id
+- [x] `POST /events` accepts name, venue, city, category, start time, and seats (label and price each). Returns 201 with the event id
 - [ ] Migration creates tables in schema `event`: venues, events, seat layout
 - [ ] Validation: name required, start time in the future, at least one seat, unique seat labels, price above zero. Errors use the standard error shape with 400
 - [ ] Event and seats are saved in one transaction. A failing seat insert leaves no event behind (test)
