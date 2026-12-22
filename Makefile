@@ -1,4 +1,4 @@
-.PHONY: build test lint up down reset smoke-tf
+.PHONY: build test lint up down reset smoke-tf image-event
 
 build:
 	go build ./...
@@ -21,3 +21,6 @@ reset:
 
 smoke-tf:
 	deploy/terraform/smoke/run.sh
+
+image-event:
+	docker build -f deploy/docker/event.Dockerfile -t ticketbooking/event .

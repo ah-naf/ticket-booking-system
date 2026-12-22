@@ -35,6 +35,18 @@ services:
       timeout: 3s
       retries: 10
 
+  event:
+    build:
+      context: .
+      dockerfile: deploy/docker/event.Dockerfile
+    image: ticketbooking/event
+    environment:
+      EVENT_DATABASE_URL: postgres://event:${EVENT_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    ports: ["127.0.0.1:8081:8081"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
   flocidata:
