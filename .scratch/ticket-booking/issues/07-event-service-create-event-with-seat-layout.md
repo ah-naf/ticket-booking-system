@@ -10,6 +10,6 @@
 - [x] Migration creates tables in schema `event`: venues, events, seat layout
 - [x] Validation: name required, start time in the future, at least one seat, unique seat labels, price above zero. Errors use the standard error shape with 400
 - [x] Event and seats are saved in one transaction. A failing seat insert leaves no event behind (test)
-- [ ] Service lives under `services/event/` with `cmd/` and `internal/` split into handler, store, and domain
-- [ ] Integration test with a real Postgres container. `curl` example in the service README
-- [ ] Authentication is not enforced yet (added in a later ticket)
+- [x] Service lives under `services/event/` with `cmd/` and `internal/` split into handler, store, and domain
+- [x] Integration test with a real Postgres container. `curl` example in the service README
+- [x] Authentication is not enforced yet (added in a later ticket)
