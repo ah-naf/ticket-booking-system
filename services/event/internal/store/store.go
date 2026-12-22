@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"embed"
+	"errors"
 	"io/fs"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ticketbooking/services/event/internal/domain"
@@ -17,6 +19,8 @@ func Migrations() fs.FS {
 	m, _ := fs.Sub(embedded, "migrations")
 	return m
 }
+
+var ErrNotFound = errors.New("event not found")
 
 type Store struct{ pool *pgxpool.Pool }
 
@@ -52,4 +56,33 @@ func (s *Store) Create(ctx context.Context, e domain.Event) (int64, error) {
 		}
 	}
 	return id, tx.Commit(ctx)
+}
+
+func (s *Store) Get(ctx context.Context, id int64) (domain.Event, error) {
+	e := domain.Event{ID: id}
+	err := s.pool.QueryRow(ctx,
+		`SELECT e.name, v.name, v.city, e.category, e.starts_at
+		 FROM events e JOIN venues v ON v.id = e.venue_id WHERE e.id = $1`, id).
+		Scan(&e.Name, &e.Venue, &e.City, &e.Category, &e.StartsAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e, ErrNotFound
+	}
+	if err != nil {
+		return e, err
+	}
+	e.StartsAt = e.StartsAt.UTC()
+	rows, err := s.pool.Query(ctx, `SELECT label, price FROM seat_layout WHERE event_id = $1 ORDER BY id`, id)
+	if err != nil {
+		return e, err
+	}
+	defer rows.Close()
+	e.Seats = []domain.Seat{}
+	for rows.Next() {
+		var seat domain.Seat
+		if err := rows.Scan(&seat.Label, &seat.Price); err != nil {
+			return e, err
+		}
+		e.Seats = append(e.Seats, seat)
+	}
+	return e, rows.Err()
 }

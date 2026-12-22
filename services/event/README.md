@@ -31,3 +31,11 @@ Returns `201` with `{"id":1}`. Invalid input returns `400` with `{"error":{"code
 ## Test
 
 `go test ./services/event/...` needs Docker for the Postgres container.
+
+## Get an event
+
+```sh
+curl -i localhost:8081/events/1
+```
+
+Returns `200` with the event and its seats, `404` for an unknown id. The response carries `Cache-Control` and an `ETag`. Send it back as `If-None-Match` to get `304`.

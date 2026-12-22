@@ -13,6 +13,7 @@ type Seat struct {
 }
 
 type Event struct {
+	ID       int64     `json:"id,omitempty"`
 	Name     string    `json:"name"`
 	Venue    string    `json:"venue"`
 	City     string    `json:"city"`
