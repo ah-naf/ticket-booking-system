@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"ticketbooking/pkg/db/dbtest"
+	"ticketbooking/services/event/internal/domain"
 	"ticketbooking/services/event/internal/store"
 )
 
@@ -47,8 +51,11 @@ func TestGetEvent(t *testing.T) {
 	}
 
 	w := get("/events/1", "")
-	want := `{"id":1,"name":"Rock Night","venue":"City Arena","city":"Dhaka","category":"concert","starts_at":"2030-03-01T19:00:00Z","seats":[{"label":"A1","price":5000},{"label":"A2","price":6000}]}`
-	if w.Code != http.StatusOK || w.Body.String() != want {
+	var got domain.Event
+	json.Unmarshal(w.Body.Bytes(), &got)
+	want := domain.Event{ID: 1, Name: "Rock Night", Venue: "City Arena", City: "Dhaka", Category: "concert",
+		StartsAt: time.Date(2030, 3, 1, 19, 0, 0, 0, time.UTC), Seats: []domain.Seat{{Label: "A1", Price: 5000}, {Label: "A2", Price: 6000}}, UpdatedAt: got.UpdatedAt}
+	if w.Code != http.StatusOK || got.UpdatedAt.IsZero() || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 	if cc := w.Header().Get("Cache-Control"); cc != "public, s-maxage=60, stale-while-revalidate=300, stale-if-error=3600" {
@@ -69,5 +76,55 @@ func TestGetEvent(t *testing.T) {
 		if w := get(path, ""); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"error"`) {
 			t.Errorf("%s: got %d %s", path, w.Code, w.Body)
 		}
+	}
+}
+
+func TestUpdateEvent(t *testing.T) {
+	mux := http.NewServeMux()
+	New(store.New(dbtest.New(t, "event", store.Migrations()))).Register(mux)
+	create := `{"name":"Rock Night","venue":"City Arena","city":"Dhaka","category":"concert","starts_at":"2030-03-01T19:00:00Z","seats":[{"label":"A1","price":5000}]}`
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/events", strings.NewReader(create)))
+
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		return w
+	}
+	read := func(w *httptest.ResponseRecorder) (e domain.Event) {
+		json.Unmarshal(w.Body.Bytes(), &e)
+		return
+	}
+
+	before := do("GET", "/events/1", "")
+	const update = `{"name":"Jazz Night","venue":"Old Hall","city":"Chattogram","category":"jazz","starts_at":"2031-04-02T20:00:00Z"}`
+	w := do("PUT", "/events/1", update)
+	got := read(w)
+	if w.Code != http.StatusOK || got.Name != "Jazz Night" || got.Venue != "Old Hall" || got.City != "Chattogram" ||
+		got.Category != "jazz" || got.StartsAt.Year() != 2031 || len(got.Seats) != 1 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	if !got.UpdatedAt.After(read(before).UpdatedAt) {
+		t.Error("updated_at did not change")
+	}
+	after := do("GET", "/events/1", "")
+	if after.Header().Get("ETag") == before.Header().Get("ETag") || read(after).Name != "Jazz Night" {
+		t.Errorf("read after update: etag %q vs %q, body %s", before.Header().Get("ETag"), after.Header().Get("ETag"), after.Body)
+	}
+
+	if w := do("PUT", "/events/999", update); w.Code != http.StatusNotFound {
+		t.Errorf("unknown id: got %d", w.Code)
+	}
+	for name, body := range map[string]string{
+		"invalid json": "{",
+		"empty name":   `{"name":"","venue":"v","city":"c","category":"k","starts_at":"2031-04-02T20:00:00Z"}`,
+		"past start":   `{"name":"n","venue":"v","city":"c","category":"k","starts_at":"2001-04-02T20:00:00Z"}`,
+		"seats":        `{"name":"n","venue":"v","city":"c","category":"k","starts_at":"2031-04-02T20:00:00Z","seats":[{"label":"B1","price":1}]}`,
+	} {
+		if w := do("PUT", "/events/1", body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error"`) {
+			t.Errorf("%s: got %d %s", name, w.Code, w.Body)
+		}
+	}
+	if w := do("GET", "/events/1", ""); read(w).Name != "Jazz Night" {
+		t.Error("failed update changed the event")
 	}
 }

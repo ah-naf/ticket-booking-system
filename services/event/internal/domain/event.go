@@ -20,11 +20,13 @@ type Event struct {
 	Category string    `json:"category"`
 	StartsAt time.Time `json:"starts_at"`
 	Seats    []Seat    `json:"seats"`
+
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// Validate returns the first rule the event breaks. Venue, city and category are required because
+// ValidateDetails checks everything except the seats. Venue, city and category are required because
 // event.created consumers need them.
-func (e Event) Validate() error {
+func (e Event) ValidateDetails() error {
 	switch {
 	case strings.TrimSpace(e.Name) == "":
 		return errors.New("name is required")
@@ -32,6 +34,16 @@ func (e Event) Validate() error {
 		return errors.New("venue, city and category are required")
 	case !e.StartsAt.After(time.Now()):
 		return errors.New("starts_at must be in the future")
+	}
+	return nil
+}
+
+// Validate returns the first rule the event breaks.
+func (e Event) Validate() error {
+	if err := e.ValidateDetails(); err != nil {
+		return err
+	}
+	switch {
 	case len(e.Seats) == 0:
 		return errors.New("at least one seat is required")
 	}

@@ -39,3 +39,17 @@ curl -i localhost:8081/events/1
 ```
 
 Returns `200` with the event and its seats, `404` for an unknown id. The response carries `Cache-Control` and an `ETag`. Send it back as `If-None-Match` to get `304`.
+
+## Update an event
+
+```sh
+curl -i -X PUT localhost:8081/events/1 -H 'Content-Type: application/json' -d '{
+  "name": "Rock Night II",
+  "venue": "City Arena",
+  "city": "Dhaka",
+  "category": "concert",
+  "starts_at": "2030-03-02T19:00:00Z"
+}'
+```
+
+Returns `200` with the updated event, `404` for an unknown id. A body with `seats` returns `400`, because the seat layout cannot be changed.

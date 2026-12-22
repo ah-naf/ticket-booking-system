@@ -22,6 +22,7 @@ func New(s *store.Store) *Handler { return &Handler{s} }
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /events", h.create)
 	mux.HandleFunc("GET /events/{id}", h.get)
+	mux.HandleFunc("PUT /events/{id}", h.update)
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
@@ -52,13 +53,8 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e, err := h.store.Get(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		service.WriteError(w, http.StatusNotFound, "not_found", "event not found")
-		return
-	}
 	if err != nil {
-		slog.ErrorContext(r.Context(), "get event", "err", err)
-		service.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+		h.fail(w, r, err)
 		return
 	}
 	body, err := json.Marshal(e)
@@ -85,4 +81,45 @@ func matches(header, etag string) bool {
 		}
 	}
 	return false
+}
+
+func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		service.WriteError(w, http.StatusNotFound, "not_found", "event not found")
+		return
+	}
+	var e domain.Event
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&e); err != nil {
+		service.WriteError(w, http.StatusBadRequest, "invalid_json", "request body is not valid JSON")
+		return
+	}
+	if e.Seats != nil {
+		service.WriteError(w, http.StatusBadRequest, "seats_not_editable", "seat layout cannot be changed")
+		return
+	}
+	if err := e.ValidateDetails(); err != nil {
+		service.WriteError(w, http.StatusBadRequest, "invalid_event", err.Error())
+		return
+	}
+	if err := h.store.Update(r.Context(), id, e); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	updated, err := h.store.Get(r.Context(), id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(updated)
+}
+
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		service.WriteError(w, http.StatusNotFound, "not_found", "event not found")
+		return
+	}
+	slog.ErrorContext(r.Context(), "event request", "err", err)
+	service.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
 }

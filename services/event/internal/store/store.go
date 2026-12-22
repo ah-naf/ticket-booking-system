@@ -61,16 +61,16 @@ func (s *Store) Create(ctx context.Context, e domain.Event) (int64, error) {
 func (s *Store) Get(ctx context.Context, id int64) (domain.Event, error) {
 	e := domain.Event{ID: id}
 	err := s.pool.QueryRow(ctx,
-		`SELECT e.name, v.name, v.city, e.category, e.starts_at
+		`SELECT e.name, v.name, v.city, e.category, e.starts_at, e.updated_at
 		 FROM events e JOIN venues v ON v.id = e.venue_id WHERE e.id = $1`, id).
-		Scan(&e.Name, &e.Venue, &e.City, &e.Category, &e.StartsAt)
+		Scan(&e.Name, &e.Venue, &e.City, &e.Category, &e.StartsAt, &e.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return e, ErrNotFound
 	}
 	if err != nil {
 		return e, err
 	}
-	e.StartsAt = e.StartsAt.UTC()
+	e.StartsAt, e.UpdatedAt = e.StartsAt.UTC(), e.UpdatedAt.UTC()
 	rows, err := s.pool.Query(ctx, `SELECT label, price FROM seat_layout WHERE event_id = $1 ORDER BY id`, id)
 	if err != nil {
 		return e, err
@@ -85,4 +85,32 @@ func (s *Store) Get(ctx context.Context, id int64) (domain.Event, error) {
 		e.Seats = append(e.Seats, seat)
 	}
 	return e, rows.Err()
+}
+
+// Update changes the event details, not the seats. It returns ErrNotFound for an unknown id.
+func (s *Store) Update(ctx context.Context, id int64, e domain.Event) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var venueID int64
+	err = tx.QueryRow(ctx,
+		`INSERT INTO venues (name, city) VALUES ($1, $2)
+		 ON CONFLICT (name, city) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+		e.Venue, e.City).Scan(&venueID)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx,
+		`UPDATE events SET name = $2, venue_id = $3, category = $4, starts_at = $5, updated_at = now() WHERE id = $1`,
+		id, e.Name, venueID, e.Category, e.StartsAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit(ctx)
 }

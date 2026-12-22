@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] `PUT /events/{id}` updates name, venue, city, category, and start time. Returns 200 with the updated event
-- [ ] Seat layout is not editable in this ticket. A body that changes seats returns 400
-- [ ] Unknown id returns 404. Same validation as create
-- [ ] `updated_at` changes. `ETag` from the get endpoint changes
-- [ ] Integration test covers success, 404, and validation failure
+- [x] `PUT /events/{id}` updates name, venue, city, category, and start time. Returns 200 with the updated event
+- [x] Seat layout is not editable in this ticket. A body that changes seats returns 400
+- [x] Unknown id returns 404. Same validation as create
+- [x] `updated_at` changes. `ETag` from the get endpoint changes
+- [x] Integration test covers success, 404, and validation failure
