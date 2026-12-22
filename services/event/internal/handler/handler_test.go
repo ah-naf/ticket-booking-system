@@ -21,9 +21,11 @@ func TestCreateEvent(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 
-	w = httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("POST", "/events", strings.NewReader("{")))
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("bad json: got %d", w.Code)
+	for _, bad := range []string{"{", `{"name":"x"}`} {
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/events", strings.NewReader(bad)))
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error"`) {
+			t.Fatalf("%s: got %d %s", bad, w.Code, w.Body)
+		}
 	}
 }

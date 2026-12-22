@@ -24,6 +24,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		service.WriteError(w, http.StatusBadRequest, "invalid_json", "request body is not valid JSON")
 		return
 	}
+	if err := e.Validate(); err != nil {
+		service.WriteError(w, http.StatusBadRequest, "invalid_event", err.Error())
+		return
+	}
 	id, err := h.store.Create(r.Context(), e)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "create event", "err", err)

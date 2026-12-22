@@ -1,6 +1,11 @@
 package domain
 
-import "time"
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
 
 type Seat struct {
 	Label string `json:"label"`
@@ -14,4 +19,32 @@ type Event struct {
 	Category string    `json:"category"`
 	StartsAt time.Time `json:"starts_at"`
 	Seats    []Seat    `json:"seats"`
+}
+
+// Validate returns the first rule the event breaks. Venue, city and category are required because
+// event.created consumers need them.
+func (e Event) Validate() error {
+	switch {
+	case strings.TrimSpace(e.Name) == "":
+		return errors.New("name is required")
+	case strings.TrimSpace(e.Venue) == "" || strings.TrimSpace(e.City) == "" || strings.TrimSpace(e.Category) == "":
+		return errors.New("venue, city and category are required")
+	case !e.StartsAt.After(time.Now()):
+		return errors.New("starts_at must be in the future")
+	case len(e.Seats) == 0:
+		return errors.New("at least one seat is required")
+	}
+	seen := map[string]bool{}
+	for _, s := range e.Seats {
+		switch {
+		case strings.TrimSpace(s.Label) == "":
+			return errors.New("seat label is required")
+		case seen[s.Label]:
+			return fmt.Errorf("duplicate seat label %q", s.Label)
+		case s.Price <= 0:
+			return fmt.Errorf("seat %q price must be above zero", s.Label)
+		}
+		seen[s.Label] = true
+	}
+	return nil
 }
