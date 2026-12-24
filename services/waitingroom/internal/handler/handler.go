@@ -5,16 +5,26 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"ticketbooking/pkg/queuetoken"
 	"ticketbooking/pkg/service"
 	"ticketbooking/services/waitingroom/internal/store"
+	"time"
 )
 
-type Handler struct {
-	store *store.Store
+type response struct {
+	State     string     `json:"state"`
+	Position  int64      `json:"position,omitempty"`
+	Token     string     `json:"token,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
-func New(s *store.Store) *Handler {
-	return &Handler{s}
+type Handler struct {
+	store  *store.Store
+	secret []byte
+}
+
+func New(s *store.Store, secret []byte) *Handler {
+	return &Handler{s, secret}
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -38,9 +48,34 @@ func request(w http.ResponseWriter, r *http.Request) (eventID int64, userID stri
 	return eventID, userID, true
 }
 
+// writeIfAdmitted writes the admitted response with a new token if the user is admitted.
+// It returns true if a response was written (admitted, or 500 on a store error), so the caller must stop.
+// It returns false if the user is not admitted and nothing was written, so the caller continues.
+func (h *Handler) writeIfAdmitted(w http.ResponseWriter, r *http.Request, eventID int64, userID string) bool {
+	ttl, admitted, err := h.store.Admitted(r.Context(), eventID, userID)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "admitted request", "event_id", eventID, "user_id", userID, "err", err)
+		service.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+		return true
+	}
+
+	if !admitted {
+		return false
+	}
+
+	expiresAt := time.Now().Add(ttl).UTC().Truncate(time.Second)
+	token := queuetoken.Issue(h.secret, eventID, userID, expiresAt)
+	writeJSON(w, response{State: "admitted", Token: token, ExpiresAt: &expiresAt})
+	return true
+}
+
 func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 	eventID, userID, ok := request(w, r)
 	if !ok {
+		return
+	}
+
+	if h.writeIfAdmitted(w, r, eventID, userID) {
 		return
 	}
 
@@ -68,7 +103,9 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !found {
-		writeJSON(w, response{State: "none"})
+		if !h.writeIfAdmitted(w, r, eventID, userID) {
+			writeJSON(w, response{State: "none"})
+		}
 		return
 	}
 
@@ -77,11 +114,7 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 
 func writeJSON(w http.ResponseWriter, resp response) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(resp)
-}
-
-type response struct {
-	State    string `json:"state"`
-	Position int64  `json:"position,omitempty"`
 }
