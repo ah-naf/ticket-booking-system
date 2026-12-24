@@ -8,6 +8,7 @@ import (
 	"ticketbooking/pkg/service"
 	"ticketbooking/services/waitingroom/internal/handler"
 	"ticketbooking/services/waitingroom/internal/store"
+	"ticketbooking/services/waitingroom/internal/worker"
 	"time"
 )
 
@@ -16,8 +17,13 @@ func main() {
 
 	redisAddr := env.Str("WAITINGROOM_REDIS_ADDR", "localhost:6379")
 	addr := env.Str("WAITINGROOM_ADDR", ":8086")
+	perMinute := env.Int("WAITINGROOM_ADMIT_PER_MINUTE", 500)
 	if err := env.Err(); err != nil {
 		log.Fatal(err)
+	}
+
+	if perMinute <= 0 {
+		log.Fatal("WAITINGROOM_ADMIT_PER_MINUTE must be greater than 0")
 	}
 
 	ctx := context.Background()
@@ -27,10 +33,26 @@ func main() {
 	}
 	defer rdClient.Close()
 
+	redisStore := store.New(rdClient)
+
+	workerCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	done := make(chan struct{})
+
+	go func() {
+		worker.New(redisStore, perMinute).Run(workerCtx)
+		close(done)
+	}()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", service.Healthz)
-	handler.New(store.New(rdClient)).Register(mux)
-	if err := service.Run(ctx, addr, mux, 10*time.Second); err != nil {
+	handler.New(redisStore).Register(mux)
+
+	err = service.Run(ctx, addr, mux, 10*time.Second)
+	cancel()
+	<-done
+	if err != nil {
 		log.Fatal(err)
 	}
 }

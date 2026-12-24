@@ -20,6 +20,13 @@ The service trusts `X-User-Id`, so only the gateway may reach it.
 |---|---|
 | `WAITINGROOM_REDIS_ADDR` | `localhost:6379` |
 | `WAITINGROOM_ADDR` | `:8086` |
+| `WAITINGROOM_ADMIT_PER_MINUTE` | `500` (must be greater than 0) |
+
+## Admission
+
+A worker runs every second and admits the earliest users of each queue, up to `WAITINGROOM_ADMIT_PER_MINUTE` per event per minute. Each admitted user gets the Redis key `admitted:{event_id}:{user_id}` for 10 minutes.
+
+Admission is atomic, so two instances never admit the same user twice. They do admit at twice the configured rate, so run one instance if the rate matters.
 
 ## Run
 
