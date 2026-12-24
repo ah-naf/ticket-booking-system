@@ -57,7 +57,7 @@ func (s *Store) Join(ctx context.Context, eventID int64, userID string) (int64, 
 	return cmd.Val() + 1, nil
 }
 
-func (s *Store) Position(ctx context.Context, eventID int64, userID string) (int64, bool, error) {
+func (s *Store) Position(ctx context.Context, eventID int64, userID string) (position int64, found bool, err error) {
 	key := fmt.Sprintf("queue:%v", eventID)
 	rankCmd := s.rdb.ZRank(ctx, key, userID)
 	if err := rankCmd.Err(); err != nil {
@@ -108,4 +108,12 @@ func (s *Store) Admit(ctx context.Context, eventID, n int64) (int64, int64, erro
 	}
 
 	return admitted, left, nil
+}
+
+func (s *Store) Admitted(ctx context.Context, eventID int64, userID string) (ttl time.Duration, admitted bool, err error) {
+	ttl, err = s.rdb.PTTL(ctx, fmt.Sprintf("admitted:%d:%v", eventID, userID)).Result()
+	if err != nil {
+		return ttl, false, err
+	}
+	return ttl, ttl > 0, nil
 }

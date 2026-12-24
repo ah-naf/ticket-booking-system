@@ -62,3 +62,21 @@ func TestAdmit(t *testing.T) {
 		t.Fatalf("empty queue still listed: %v, %v", events, err)
 	}
 }
+
+func TestAdmitted(t *testing.T) {
+	s := New(redistest.New(t))
+	ctx := context.Background()
+	if _, err := s.Join(ctx, 1, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Admitted(ctx, 1, "alice"); err != nil || ok {
+		t.Fatalf("before: %v, %v", ok, err)
+	}
+	if _, _, err := s.Admit(ctx, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	ttl, ok, err := s.Admitted(ctx, 1, "alice")
+	if err != nil || !ok || ttl <= 9*time.Minute || ttl > 10*time.Minute {
+		t.Fatalf("after: %v, %v, %v", ttl, ok, err)
+	}
+}
