@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"ticketbooking/pkg/queuetoken"
 	"ticketbooking/pkg/redis"
 	"time"
 
@@ -14,7 +15,29 @@ type Store struct {
 	rdb *redis.Client
 }
 
+const admitScript = `
+	-- KEYS[1]: queue of one event, queue:{event_id}
+	-- KEYS[2]: set of events that have a queue
+	-- ARGV[1]: number of users to admit
+	-- ARGV[2]: admission TTL in seconds
+	-- ARGV[3]: admission key prefix, admitted:{event_id}:
+	-- ARGV[4]: event id
+	-- Returns {admitted count, users left in queue}.
+	-- shortcut: builds admitted:* keys inside the script, so it does not work on Redis Cluster.
+	
+	local popped = redis.call("ZPOPMIN", KEYS[1], ARGV[1])
+	for i = 1, #popped, 2 do
+		redis.call("SET", ARGV[3] .. popped[i], 1, "EX", ARGV[2])
+	end
+	local left = redis.call("ZCARD", KEYS[1])
+	if left == 0 then
+		redis.call("SREM", KEYS[2], ARGV[4])
+	end
+	return {#popped / 2, left}
+`
+
 func New(r *redis.Client) *Store {
+	r.Register("admit", admitScript)
 	return &Store{rdb: r}
 }
 
@@ -25,6 +48,7 @@ func (s *Store) Join(ctx context.Context, eventID int64, userID string) (int64, 
 	pipeline := s.rdb.TxPipeline()
 	pipeline.ZAddNX(ctx, key, goredis.Z{Member: userID, Score: currentTime})
 	cmd := pipeline.ZRank(ctx, key, userID)
+	pipeline.SAdd(ctx, "waitingroom:events", eventID)
 	_, err := pipeline.Exec(ctx)
 	if err != nil {
 		return 0, err
@@ -44,4 +68,44 @@ func (s *Store) Position(ctx context.Context, eventID int64, userID string) (int
 	}
 
 	return rankCmd.Val() + 1, true, nil
+}
+
+func (s *Store) Events(ctx context.Context) ([]int64, error) {
+	ids, err := s.rdb.SMembers(ctx, "waitingroom:events").Result()
+	if err != nil {
+		return nil, err
+	}
+
+	var events []int64
+	for _, e := range ids {
+		var eventID int64
+		if _, err := fmt.Sscan(e, &eventID); err != nil {
+			return nil, err
+		}
+		events = append(events, eventID)
+	}
+	return events, nil
+}
+
+func (s *Store) Admit(ctx context.Context, eventID, n int64) (int64, int64, error) {
+	res, err := s.rdb.Run(ctx, "admit", []string{
+		fmt.Sprintf("queue:%d", eventID),
+		"waitingroom:events",
+	}, n, int(queuetoken.TTL.Seconds()), fmt.Sprintf("admitted:%d:", eventID), eventID)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	arr, ok := res.([]any)
+	if !ok || len(arr) != 2 {
+		return 0, 0, fmt.Errorf("unexpected result: %v", res)
+	}
+
+	admitted, ok1 := arr[0].(int64)
+	left, ok2 := arr[1].(int64)
+	if !ok1 || !ok2 {
+		return 0, 0, fmt.Errorf("unexpected result types: %v", arr)
+	}
+
+	return admitted, left, nil
 }
