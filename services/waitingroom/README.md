@@ -37,7 +37,7 @@ The config is the Redis hash `waitingroom:config` (event id to rate). Losing the
 
 | Variable | Default |
 |---|---|
-| `WAITINGROOM_TOKEN_SECRET` | required, at least 32 bytes. The gateway needs the same value. |
+| `WAITINGROOM_TOKEN_SECRET` | required, at least 32 bytes. The authz service (part of the gateway) needs the same value. |
 | `WAITINGROOM_REDIS_ADDR` | `localhost:6379` |
 | `WAITINGROOM_ADDR` | `:8086` |
 

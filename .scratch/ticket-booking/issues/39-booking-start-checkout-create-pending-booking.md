@@ -12,3 +12,4 @@
 - [ ] Same `Idempotency-Key` returns the existing booking with 200 instead of 201
 - [ ] Payment is not called in this ticket: a `PaymentStarter` interface returns a fake `client_secret`. A later ticket replaces the fake
 - [ ] Response: booking id, status `pending`, `client_secret`
+- [ ] Rejects a request whose body `event_id` differs from header `X-Event-Id` with 400 `event_mismatch` (the gateway checks the queue token against that header, ticket 59). Test included

@@ -25,6 +25,7 @@ Source design: `ARCHITECTURE.md` (Step 8). One file per ticket, numbered in buil
 | Search | 8084 |
 | Notification | 8085 |
 | Waiting Room | 8086 |
+| Authz (gateway sidecar, internal) | 8087 |
 | Keycloak | 8180 |
 | Postgres | 5432 |
 | Redis | 6379 |
@@ -70,7 +71,7 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 
 | # | Ticket | Blocked by |
 |---|---|---|
-| 17 | [Gateway: reverse proxy and routing](17-gateway-reverse-proxy-and-routing.md) | 03 |
+| 17 | [Gateway: nginx reverse proxy and routing](17-gateway-reverse-proxy-and-routing.md) | 01 |
 | 18 | [Gateway: per-IP rate limiting](18-gateway-per-ip-rate-limiting.md) | 17 |
 | 19 | [Gateway: Dockerfile and compose entry](19-gateway-dockerfile-and-compose-entry.md) | 17 |
 
@@ -140,7 +141,7 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 | # | Ticket | Blocked by |
 |---|---|---|
 | 56 | [Compose: Keycloak with imported realm](56-compose-keycloak-with-imported-realm.md) | 02 |
-| 57 | [Gateway: JWT validation and user headers](57-gateway-jwt-validation-and-user-headers.md) | 17, 56 |
+| 57 | [Gateway: JWT validation and user headers](57-gateway-jwt-validation-and-user-headers.md) | 03, 17, 56 |
 | 58 | [Gateway: admin role for event changes](58-gateway-admin-role-for-event-changes.md) | 57, 07 |
 | 59 | [Gateway: queue token enforcement](59-gateway-queue-token-enforcement.md) | 57, 14, 15 |
 | 60 | [Gateway: per-user rate limit](60-gateway-per-user-rate-limit.md) | 18, 57 |
@@ -155,7 +156,7 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 | 64 | [Terraform: load balancer module](64-terraform-load-balancer-module.md) | 05 |
 | 65 | [Terraform: IAM and SES module](65-terraform-iam-and-ses-module.md) | 20 |
 | 66 | [Terraform: CloudWatch alarms for DLQs](66-terraform-cloudwatch-alarms-for-dlqs.md) | 20 |
-| 67 | [Terraform: ECS module for all services](67-terraform-ecs-module-for-all-services.md) | 11, 16, 19, 29, 33, 42, 55, 61, 62, 64, 65 |
+| 67 | [Terraform: ECS module for all services](67-terraform-ecs-module-for-all-services.md) | 20, 11, 57, 16, 19, 29, 33, 42, 55, 61, 62, 64, 65 |
 | 68 | [Event Service: invalidate CDN cache after update](68-event-service-invalidate-cdn-cache-after-update.md) | 09, 63 |
 | 69 | [Static pages: event page and waiting room page](69-static-pages-event-page-and-waiting-room-page.md) | 14, 63 |
 

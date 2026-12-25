@@ -6,6 +6,6 @@
 
 **Status:** ready-for-agent
 
-- [ ] `POST /events` and `PUT /events/{id}` require role `admin`. A normal user gets 403, no token gets 401
-- [ ] Admin config routes of the Waiting Room (`PUT /queue/{id}/config`) also require `admin`
-- [ ] Tests through the gateway with both seeded users
+- [ ] `POST /events` and `PUT /events/{id}` require role `admin`: nginx calls authz with a role requirement, authz checks the `roles` claim. A normal user gets 403, no token gets 401, both in the standard error shape
+- [ ] Admin config route of the Waiting Room (`PUT /queue/{id}/config`) also requires `admin`
+- [ ] Tests through the gateway with both seeded users (`user1` gets 403, `admin1` succeeds)

@@ -12,3 +12,4 @@
 - [ ] Per-user limit of 4 active holds per event (config). The fifth returns 409 `hold_limit`
 - [ ] Concurrency test: 50 goroutines race for one seat, exactly one succeeds
 - [ ] TTL expiry test with a short TTL in test config: seat can be held again
+- [ ] Rejects a request whose body `event_id` differs from header `X-Event-Id` with 400 `event_mismatch` (the gateway checks the queue token against that header, ticket 59). Test included

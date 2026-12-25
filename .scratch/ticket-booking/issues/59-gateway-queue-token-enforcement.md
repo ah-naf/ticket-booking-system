@@ -6,8 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] For `POST /holds` and `POST /bookings`, if the Waiting Room says the event has it enabled (cached for 10 seconds), require header `X-Queue-Token`
-- [ ] Token checked with the shared secret: signature, expiry, `event_id` equals the request's event, `user_id` equals the logged-in user. Failures return 403 `queue_token_required`
+- [ ] For `POST /holds` and `POST /bookings`, nginx asks authz, in the same call as the JWT check, to enforce the queue. `auth_request` cannot read the request body, so the client also sends the event in header `X-Event-Id`
+- [ ] If the Waiting Room says the event has it enabled (`GET /internal/queue/{event_id}/enabled`, cached 10 seconds), require header `X-Queue-Token`
+- [ ] Token checked with the shared secret using `pkg/queuetoken.Verify`: signature, expiry, `event_id` equals `X-Event-Id`, `user_id` equals the logged-in user. Failures, and a missing or invalid `X-Event-Id`, return 403 `queue_token_required` (nginx can relay only 401 and 403 from authz, so every queue failure uses that one code)
+- [ ] Booking rejects a request whose body `event_id` differs from `X-Event-Id` (added to tickets 36 and 39). Without it, a token for event A could book event B. Covered by the Booking tests
 - [ ] Events without a waiting room are unaffected
-- [ ] If the Waiting Room is down: fail closed for events known to be enabled, fail open for the rest (documented)
-- [ ] Tests for each rule
+- [ ] If the Waiting Room is down: fail closed for events last known to be enabled, fail open for the rest (documented). The cache keeps the last answer for this
+- [ ] Tests for each rule, with a fake Waiting Room. One nginx integration test checks the 403 body

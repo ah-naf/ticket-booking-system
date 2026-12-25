@@ -13,9 +13,11 @@ flowchart LR
     C[Client<br/>browser / mobile] -- HTTPS --> CDN[CDN + WAF<br/>CloudFront]
     CDN -- "static: /assets/**" --> S3[(S3<br/>static site)]
     CDN -- "dynamic: /api/**, /auth/**" --> ALB[Load Balancer<br/>ALB, multi-AZ]
-    ALB -- "/api/**" --> GW[API Gateway<br/>nginx x2+, path routing,<br/>JWT validation]
+    ALB -- "/api/**" --> GW[Gateway<br/>nginx x2+, path routing,<br/>rate limits]
     ALB -- "/auth/** (login: OIDC + PKCE)" --> KC[Keycloak<br/>identity provider]
-    GW -. "JWKS (cached)" .-> KC
+    GW -. "auth_request" .-> AZ[authz sidecar<br/>JWT, role, queue token]
+    AZ -. "JWKS (cached)" .-> KC
+    AZ -. "queue on? (cached 10 s)" .-> WR
     C -. "card details<br/>(Stripe.js, never touch our servers)" .-> ST
 
     GW -- "/queue/**" --> WR[Waiting Room Service]
@@ -64,7 +66,7 @@ Each producer writes the event to an outbox table in its own transaction. A rela
 
 Gateway rule: `/holds` and `/bookings` for a waiting-room-enabled event require a valid queue token. No token: 403.
 
-Gateway runs as 2+ nginx instances behind the ALB. See "Edge: CDN and load balancer".
+The gateway is nginx (routing, rate limits) plus a small Go service, `authz`, that nginx asks about every protected request. Each gateway instance runs both. See "Gateway: nginx and authz" and "Edge: CDN and load balancer".
 
 ### Service ownership
 
@@ -253,7 +255,7 @@ Shapes traffic for hot events. Backend load is capped by admission rate, not by 
 | Join | `ZADD NX`. One slot per user. CAPTCHA at entry. |
 | Position | `ZRANK`. |
 | Admission | Worker every second: `ZPOPMIN N`. N from configured rate, for example 500 per minute. |
-| Token | JWT: `event_id`, `user_id`, exp 10 min. Signed by Waiting Room Service. Gateway verifies signature. |
+| Token | JWT: `event_id`, `user_id`, exp 10 min. Signed by Waiting Room Service. Authz (gateway) verifies signature. |
 | Admitted state | Key `admitted:{event_id}:{user_id}` with TTL 10 min. |
 | Client | Polls `GET /queue/{event_id}/status`. SSE or WebSocket later. |
 
@@ -261,6 +263,7 @@ Shapes traffic for hot events. Backend load is capped by admission rate, not by 
 sequenceDiagram
     participant C as Client
     participant G as Gateway
+    participant Z as Authz (gateway sidecar)
     participant Q as Waiting Room Service
     participant R as Redis (waiting room)
     participant B as Booking Service
@@ -282,8 +285,9 @@ sequenceDiagram
     Q-->>C: admitted + JWT token
 
     C->>G: POST /holds (Authorization: queue token)
-    G->>G: verify JWT signature, exp, event_id
+    G->>Z: auth_request (JWT, queue token, X-Event-Id)
     alt token invalid or missing
+        Z-->>G: 403
         G-->>C: 403
     else valid
         G->>B: forward
@@ -299,7 +303,7 @@ Rules:
 
 ### Edge: CDN and load balancer
 
-Request path: Client, CDN (CloudFront + WAF), load balancer (ALB), gateway (nginx, 2+ instances), service.
+Request path: Client, CDN (CloudFront + WAF), load balancer (ALB), gateway (nginx + authz, 2+ instances), service.
 
 CDN:
 
@@ -330,12 +334,12 @@ Load balancer (ALB, layer 7):
 - Keycloak is separate from the gateway: login traffic must not need a JWT.
 - Health checks: `/healthz` on gateways, `/health/ready` on Keycloak. Unhealthy instances leave rotation. Connection draining on deploy.
 - Terminates TLS toward the CDN (ACM certificate). Algorithm: least outstanding requests.
-- Autoscaling group scales gateway instances on request count and CPU.
+- Each service scales on its own (ECS service auto scaling): the gateway on request count and CPU, other HTTP services on CPU, queue consumers also on queue depth.
 
 Origin protection and client IP:
 
 - ALB accepts only the CDN: CloudFront adds a secret header (`X-Origin-Verify`) that an ALB rule requires, or use the CloudFront prefix list in the security group. Direct hits get 403.
-- Client IP comes from `X-Forwarded-For`. nginx trusts it only from the ALB subnets (`set_real_ip_from`). Per-user and per-IP limits at the gateway use that IP.
+- Client IP comes from `X-Forwarded-For`. nginx trusts it only from the ALB subnets (`set_real_ip_from`). The per-IP limit at the gateway uses that IP.
 
 Behind the gateway:
 
@@ -384,7 +388,7 @@ Setup:
 
 - Realm `ticketing`. Client `web` (public client, PKCE). Roles: `user`, `admin`.
 - Runs as its own container with its own schema `keycloak` in Postgres. Only Keycloak touches that schema.
-- Brute-force detection on. Rate-limit `/auth/**` at the gateway.
+- Brute-force detection on. Rate-limit `/auth/**` with a WAF rate rule: it goes from the ALB to Keycloak and never passes the gateway.
 
 Tokens:
 
@@ -397,18 +401,22 @@ Tokens:
 sequenceDiagram
     participant C as Client
     participant K as Keycloak
-    participant G as Gateway
+    participant G as Gateway (nginx)
+    participant Z as Authz (sidecar)
     participant B as Booking Service
 
     C->>K: login (authorization code + PKCE)
     K-->>C: access JWT (10 min) + refresh token
     C->>G: POST /holds (Bearer JWT + queue token)
-    G->>G: verify signature (cached JWKS), exp, iss, aud
+    G->>G: strip every incoming X-User-* header
+    G->>Z: auth_request (headers only)
+    Z->>Z: verify signature (cached JWKS), exp, iss, aud
     alt invalid or expired
+        Z-->>G: 401
         G-->>C: 401
     else valid
-        G->>G: strip client X-* headers, set X-User-Id = sub, X-User-Roles
-        G->>B: forward
+        Z-->>G: 200 + X-User-Id = sub, X-User-Roles
+        G->>B: forward with X-User-Id, X-User-Roles
         B->>B: trust X-User-Id, use as user_id
     end
     Note over C,K: token expired: client uses refresh token against Keycloak
@@ -428,12 +436,33 @@ Gateway rules:
 
 Rules:
 
-- Gateway validates JWT locally with cached JWKS. It never calls Keycloak per request.
+- Authz validates the JWT locally with cached JWKS. It never calls Keycloak per request.
 - Services are reachable only from the gateway (private subnet, security groups). They trust `X-User-Id`.
 - Ownership check in Booking: `GET /bookings/{id}` only if `booking.user_id = X-User-Id`. No user_id from the request body.
 - Keycloak event listener plugin publishes `user-registered` and `user-updated` to SNS. Notification keeps the contact copy.
 - Keycloak down: login fails. Users with valid tokens keep booking until expiry.
 - Revocation is delayed up to the access token lifetime (10 min). Acceptable for ticketing.
+
+### Gateway: nginx and authz
+
+nginx proxies. A small Go service, `authz`, decides. Each gateway instance runs both (authz as a sidecar on `localhost`). nginx asks authz with `auth_request` before it forwards a protected request.
+
+| nginx | authz |
+|---|---|
+| Routes by path, balances to 2+ instances per service, health checks, timeouts | Validates the JWT (cached JWKS), checks role `admin`, checks the queue token |
+| Marks each route public or protected. Unmarked means protected | Asks the Waiting Room whether the queue is on (cached 10 s) |
+| Strips incoming `X-User-*`, sets `X-User-Id` and `X-User-Roles` from the authz answer | Answers 200 with user headers, 401, or 403 |
+| Per-IP and per-user rate limits, JSON error pages | No proxying. Holds only caches |
+
+Constraints that shape the design:
+
+- `auth_request` sees headers, not the body. `POST /holds` and `POST /bookings` carry the event in the body, so the client also sends `X-Event-Id`. Authz checks the queue token against that header. Booking rejects a request whose body `event_id` differs from it, so a token for event A cannot book event B.
+- nginx relays only 401 and 403 from authz. Any other status becomes a 500, so authz answers only 200, 401, or 403.
+- Authz down: nginx returns 503 and forwards nothing (fail closed).
+- nginx applies `limit_req` before `auth_request`, so the user id is not known yet. Per-user limits run in a second internal nginx server block (loopback only) that the request reaches after auth, and key on `X-User-Id`.
+- Waiting Room down: fail closed for events last known to be enabled, fail open for the rest.
+
+Why not one custom Go gateway: the proxy part (timeouts, retries, health, HTTP details) is well tested in nginx, and the only custom code is the decision logic. Envoy or Traefik with `ext_authz` or forward-auth would use the same split.
 
 ### Endpoints
 
@@ -748,6 +777,8 @@ Database replicas, sharding, user profile service, analytics consumer, multi-reg
 19. ALB scales automatically, but a sudden 100x spike can outrun it. Ask AWS to pre-warm before a known sale, or rely on the waiting room and CDN to flatten the spike.
 20. Internal load balancing (gateway to services) is nginx upstream, with no service discovery yet.
 21. Single region. A region outage means downtime.
+22. Gateway rate limits are per nginx instance (`limit_req` keeps state in memory). With N instances the effective limit is about N times the setting. The WAF rule is the main per-IP defence. Move per-user counters to Redis if needed.
+23. Authz is on the path of every protected request. It runs as a sidecar so it scales and fails with its gateway instance. If it is down, protected routes return 503.
 
 ## Open decisions
 

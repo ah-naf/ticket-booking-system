@@ -8,7 +8,7 @@ Event ticket booking system built as small Go services.
 - Payment: Stripe payments and refunds
 - Notification: ticket and status emails
 - Waiting Room: queue for busy events
-- Gateway: routing, auth, rate limits
+- Gateway: nginx for routing and rate limits, plus a small Go service (`authz`) for JWT, role and queue-token checks
 
 Design: [ARCHITECTURE.md](ARCHITECTURE.md). Tickets: [.scratch/ticket-booking/issues/README.md](.scratch/ticket-booking/issues/README.md).
 
