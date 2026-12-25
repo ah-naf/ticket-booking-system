@@ -47,6 +47,19 @@ services:
       postgres:
         condition: service_healthy
 
+  waitingroom:
+    build:
+      context: .
+      dockerfile: deploy/docker/waitingroom.Dockerfile
+    image: ticketbooking/waitingroom
+    environment:
+      WAITINGROOM_REDIS_ADDR: redis:6379
+      WAITINGROOM_TOKEN_SECRET: ${WAITINGROOM_TOKEN_SECRET}
+    ports: ["127.0.0.1:8086:8086"]
+    depends_on:
+      redis:
+        condition: service_healthy
+
 volumes:
   pgdata:
   flocidata:

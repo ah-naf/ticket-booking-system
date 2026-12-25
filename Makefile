@@ -1,4 +1,4 @@
-.PHONY: build test lint up down reset smoke-tf image-event
+.PHONY: build test lint up down reset smoke-tf image-event image-waitingroom
 
 build:
 	go build ./...
@@ -24,3 +24,6 @@ smoke-tf:
 
 image-event:
 	docker build -f deploy/docker/event.Dockerfile -t ticketbooking/event .
+
+image-waitingroom:
+	docker build -f deploy/docker/waitingroom.Dockerfile -t ticketbooking/waitingroom .
