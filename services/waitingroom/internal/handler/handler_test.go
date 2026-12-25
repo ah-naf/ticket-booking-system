@@ -170,3 +170,30 @@ func TestConfig(t *testing.T) {
 	check("GET", "/internal/queue/7/enabled", "", 200, `{"enabled":false}`)
 	rate(0)
 }
+
+func TestJoinDisabledEvent(t *testing.T) {
+	do, e := setup(t)
+	ctx := context.Background()
+	join := func(code int, want string) {
+		t.Helper()
+		w := do("POST", "/queue/2/join", "alice")
+		if w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("join: got %d %s", w.Code, w.Body)
+		}
+	}
+
+	join(409, `"queue_not_enabled"`)
+	if _, queued, err := e.store.Position(ctx, 2, "alice"); err != nil || queued {
+		t.Fatalf("disabled event: queued=%v err=%v", queued, err)
+	}
+
+	if err := e.store.Enable(ctx, 2, 60); err != nil {
+		t.Fatal(err)
+	}
+	join(200, `{"state":"waiting","position":1}`)
+
+	if err := e.store.Disable(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	join(409, `"queue_not_enabled"`)
+}

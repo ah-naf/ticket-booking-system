@@ -86,6 +86,18 @@ func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	enabled, err := h.store.Enabled(r.Context(), eventID)
+	if err != nil {
+		slog.ErrorContext(r.Context(), "waiting room check failed", "event_id", eventID, "err", err)
+		service.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+
+	if !enabled {
+		service.WriteError(w, http.StatusConflict, "queue_not_enabled", "waiting room is not enabled for this event")
+		return
+	}
+
 	if h.writeIfAdmitted(w, r, eventID, userID) {
 		return
 	}
