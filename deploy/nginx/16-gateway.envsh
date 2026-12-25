@@ -1,0 +1,26 @@
+# Sourced by the nginx image entrypoint before it renders /etc/nginx/templates.
+
+: "${PROXY_CONNECT_TIMEOUT:=2s}"
+: "${PROXY_READ_TIMEOUT:=10s}"
+: "${MAX_FAILS:=2}"
+: "${FAIL_TIMEOUT:=10s}"
+export PROXY_CONNECT_TIMEOUT PROXY_READ_TIMEOUT
+
+gateway_servers() {
+    for addr in $(echo "$1" | tr ',' ' '); do
+        printf 'server %s max_fails=%s fail_timeout=%s;\n' "$addr" "$MAX_FAILS" "$FAIL_TIMEOUT"
+    done
+}
+
+# 127.0.0.1:9 refuses connections, so a service that is not running answers 502.
+export EVENT_SERVERS=$(gateway_servers "${EVENT_ADDRS:-127.0.0.1:9}")
+export BOOKING_SERVERS=$(gateway_servers "${BOOKING_ADDRS:-127.0.0.1:9}")
+export SEARCH_SERVERS=$(gateway_servers "${SEARCH_ADDRS:-127.0.0.1:9}")
+export PAYMENT_SERVERS=$(gateway_servers "${PAYMENT_ADDRS:-127.0.0.1:9}")
+export WAITINGROOM_SERVERS=$(gateway_servers "${WAITINGROOM_ADDRS:-127.0.0.1:9}")
+
+REAL_IP_FROM=
+for range in $(echo "${TRUSTED_PROXIES:-}" | tr ',' ' '); do
+    REAL_IP_FROM="$REAL_IP_FROM set_real_ip_from $range;"
+done
+export REAL_IP_FROM

@@ -1,0 +1,67 @@
+# Gateway
+
+nginx only. No custom proxy code. Files: `deploy/nginx/default.conf.template` (routes, headers, errors, timeouts), `deploy/nginx/16-gateway.envsh` (turns env vars into config lines), tests in `deploy/nginx/gateway_test.go` (real nginx in Docker, fake upstreams).
+
+Later tickets add to the same file: per-IP rate limit (18), image and compose entry (19), JWT and `auth_request` (57 and after).
+
+## Request flow
+
+1. The client (or the load balancer) calls the gateway. nginx listens on 8080 inside the container (see Port).
+2. nginx resolves the client IP. `X-Forwarded-For` is believed only when the TCP peer is inside `TRUSTED_PROXIES`. Otherwise the socket address is used.
+3. nginx keeps the incoming `X-Request-Id` if it is 1 to 128 characters of `A-Za-z0-9._-`, otherwise it makes a new one.
+4. nginx picks a route by path (table below). No match is a 404 in the standard error shape. `/internal/**` is always a 404.
+5. nginx forwards to one instance of the service (round robin), with `X-Real-IP`, `X-Forwarded-For` (both the resolved client IP, never a client-supplied chain) and `X-Request-Id`.
+6. The response goes back with one `X-Request-Id` header. Errors made by nginx use `{"error":{"code":"...","message":"..."}}`. Responses from services, including their own 404s, pass through unchanged.
+
+`GET /healthz` is answered by nginx itself (`{"status":"ok"}`) and never touches a service. The load balancer uses it.
+
+## Route table
+
+nginx checks regex locations in file order, first match wins. Keep specific routes above general ones.
+
+| Path | Service | Env var |
+|---|---|---|
+| `/events/{id}/seats` | Booking | `BOOKING_ADDRS` |
+| `/holds`, `/holds/**`, `/bookings`, `/bookings/**` | Booking | `BOOKING_ADDRS` |
+| `/events`, `/events/**` | Event | `EVENT_ADDRS` |
+| `/queue/**` | Waiting Room | `WAITINGROOM_ADDRS` |
+| `/search` | Search | `SEARCH_ADDRS` |
+| `/webhooks/stripe` | Payment | `PAYMENT_ADDRS` |
+| `/healthz` | nginx | none |
+| `/internal/**` and anything else | 404 | none |
+
+## Port
+
+nginx listens on 8080 in the container. The image runs as a non-root user, which cannot reliably bind ports below 1024, so the config never uses 80. To serve port 80, publish it outside the container and leave nginx alone: in compose `ports: ["80:8080"]`, and in production the load balancer listener forwards to the container's 8080.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `*_ADDRS` | `127.0.0.1:9` | One or more `host:port`, comma or space separated. The default refuses connections, so a service that is not deployed yet answers 502 |
+| `TRUSTED_PROXIES` | empty | CIDR ranges allowed to set the client IP (the load balancer subnets). Empty trusts nobody |
+| `PROXY_CONNECT_TIMEOUT` | `2s` | |
+| `PROXY_READ_TIMEOUT` | `10s` | Also the send timeout |
+| `MAX_FAILS`, `FAIL_TIMEOUT` | `2`, `10s` | After `MAX_FAILS` failures an instance is skipped for `FAIL_TIMEOUT` |
+
+Values are operator config and are put into the nginx config as is. Do not take them from user input.
+
+## Failures
+
+- Instance refuses or resets: nginx tries the next instance, then answers 502 (`bad_gateway`).
+- Instance times out: 504 (`gateway_timeout`).
+- Passive health check: `max_fails` and `fail_timeout` take a bad instance out of rotation. nginx ignores them for a service with a single address.
+- Retries: GET and other idempotent requests go to the next instance after an error or timeout. A POST is never retried once it was sent, so a hung booking is not created twice. If the connection cannot be opened at all nothing was sent, so nginx may try the next instance for a POST too.
+
+## How to add a route
+
+1. If the service is new, add `<NAME>_ADDRS` handling to `16-gateway.envsh` (one `export <NAME>_SERVERS=...` line) and an `upstream <name> { ${<NAME>_SERVERS} }` line to the template.
+2. Add a `location` line to the template. Put it above any broader route it overlaps, and anchor regexes with `(/|$)`.
+3. Add a row to `routed` (and near misses to `notFound`) in `TestRoutes`, and a row to the table above.
+4. Run `go test ./deploy/nginx/`.
+
+## Known limits
+
+- A name that resolves to several addresses (A and AAAA, or several A records) becomes several instances inside nginx. nginx resolves names once, when it starts or reloads.
+- nginx refuses to start when an upstream host name does not resolve. Ticket 19 must handle services that are not running in compose.
+- `X-User-*` headers from the client are not stripped yet. Ticket 57 does that together with authentication.

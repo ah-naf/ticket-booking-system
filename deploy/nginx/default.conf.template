@@ -1,0 +1,57 @@
+map $http_x_request_id $req_id {
+    "~^[A-Za-z0-9._-]{1,128}$" $http_x_request_id;
+    default $request_id;
+}
+
+upstream event { ${EVENT_SERVERS} }
+upstream booking     { ${BOOKING_SERVERS} }
+upstream search      { ${SEARCH_SERVERS} }
+upstream payment     { ${PAYMENT_SERVERS} }
+upstream waitingroom { ${WAITINGROOM_SERVERS} }
+
+server {
+    listen 8080;
+    default_type application/json;
+
+    ${REAL_IP_FROM}
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Request-Id $req_id;
+    proxy_hide_header X-Request-Id;
+    add_header X-Request-Id $req_id always;
+
+    proxy_connect_timeout ${PROXY_CONNECT_TIMEOUT};
+    proxy_send_timeout ${PROXY_READ_TIMEOUT};
+    proxy_read_timeout ${PROXY_READ_TIMEOUT};
+    proxy_next_upstream error timeout;
+
+    error_page 404 @not_found;
+    error_page 502 @bad_gateway;
+    error_page 504 @gateway_timeout;
+    
+    location @not_found       { internal; return 404 '{"error":{"code":"not_found","message":"route not found"}}'; }
+    location @bad_gateway     { internal; return 502 '{"error":{"code":"bad_gateway","message":"upstream unavailable"}}'; }
+    location @gateway_timeout { internal; return 504 '{"error":{"code":"gateway_timeout","message":"upstream timed out"}}'; }
+    
+    location = /healthz {
+        access_log off;
+        return 200 '{"status":"ok"}';
+    }
+
+    location ~ ^/internal(/|$) { return 404; }
+
+    location ~ ^/events/[^/]+/seats/?$ { proxy_pass http://booking; }
+    location ~ ^/(holds|bookings)(/|$) { proxy_pass http://booking; }
+    location ~ ^/events(/|$)           { proxy_pass http://event; }
+    location ~ ^/queue(/|$)            { proxy_pass http://waitingroom; }
+    location = /search                 { proxy_pass http://search; }
+    location = /webhooks/stripe        { proxy_pass http://payment; }
+    
+    location / { return 404; }
+}
