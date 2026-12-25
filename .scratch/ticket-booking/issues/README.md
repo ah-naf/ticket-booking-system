@@ -71,7 +71,7 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 
 | # | Ticket | Blocked by |
 |---|---|---|
-| 17 | [Gateway: nginx reverse proxy and routing](17-gateway-reverse-proxy-and-routing.md) | 01 |
+| 17 | [Gateway: nginx reverse proxy and routing](../done/17-gateway-reverse-proxy-and-routing.md) | 01 |
 | 18 | [Gateway: per-IP rate limiting](18-gateway-per-ip-rate-limiting.md) | 17 |
 | 19 | [Gateway: Dockerfile and compose entry](19-gateway-dockerfile-and-compose-entry.md) | 17 |
 
