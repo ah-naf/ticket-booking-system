@@ -39,32 +39,32 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 
 | # | Ticket | Blocked by |
 |---|---|---|
-| 01 | [Repo skeleton and Makefile](01-repo-skeleton-and-makefile.md) | none |
-| 02 | [Docker Compose base stack](02-docker-compose-base-stack.md) | 01 |
-| 03 | [Shared service bootstrap (`pkg/service`)](03-shared-service-bootstrap-pkg-service.md) | 01 |
-| 04 | [Shared Postgres and Redis helpers (`pkg/db`, `pkg/redis`)](04-shared-postgres-and-redis-helpers-pkg-db-pkg-redis.md) | 02, 03 |
-| 05 | [Floci and Terraform smoke test](05-floci-and-terraform-smoke-test.md) | 02 |
-| 06 | [Message contracts (`pkg/contracts`)](06-message-contracts-pkg-contracts.md) | 01 |
+| 01 | [Repo skeleton and Makefile](../done/01-repo-skeleton-and-makefile.md) | none |
+| 02 | [Docker Compose base stack](../done/02-docker-compose-base-stack.md) | 01 |
+| 03 | [Shared service bootstrap (`pkg/service`)](../done/03-shared-service-bootstrap-pkg-service.md) | 01 |
+| 04 | [Shared Postgres and Redis helpers (`pkg/db`, `pkg/redis`)](../done/04-shared-postgres-and-redis-helpers-pkg-db-pkg-redis.md) | 02, 03 |
+| 05 | [Floci and Terraform smoke test](../done/05-floci-and-terraform-smoke-test.md) | 02 |
+| 06 | [Message contracts (`pkg/contracts`)](../done/06-message-contracts-pkg-contracts.md) | 01 |
 
 ### Event Service
 
 | # | Ticket | Blocked by |
 |---|---|---|
-| 07 | [Event Service: create event with seat layout](07-event-service-create-event-with-seat-layout.md) | 04 |
-| 08 | [Event Service: get event by id](08-event-service-get-event-by-id.md) | 07 |
-| 09 | [Event Service: update event](09-event-service-update-event.md) | 07 |
-| 10 | [Event Service: internal event list for reindexing](10-event-service-internal-event-list-for-reindexing.md) | 07 |
-| 11 | [Event Service: Dockerfile and compose entry](11-event-service-dockerfile-and-compose-entry.md) | 08 |
+| 07 | [Event Service: create event with seat layout](../done/07-event-service-create-event-with-seat-layout.md) | 04 |
+| 08 | [Event Service: get event by id](../done/08-event-service-get-event-by-id.md) | 07 |
+| 09 | [Event Service: update event](../done/09-event-service-update-event.md) | 07 |
+| 10 | [Event Service: internal event list for reindexing](../done/10-event-service-internal-event-list-for-reindexing.md) | 07 |
+| 11 | [Event Service: Dockerfile and compose entry](../done/11-event-service-dockerfile-and-compose-entry.md) | 08 |
 
 ### Waiting Room
 
 | # | Ticket | Blocked by |
 |---|---|---|
-| 12 | [Waiting Room: join queue and see position](12-waiting-room-join-queue-and-see-position.md) | 04 |
-| 13 | [Waiting Room: admission worker and queue token](13-waiting-room-admission-worker-and-queue-token.md) | 12 |
-| 14 | [Waiting Room: status returns token when admitted](14-waiting-room-status-returns-token-when-admitted.md) | 13 |
-| 15 | [Waiting Room: enable or disable per event](15-waiting-room-enable-or-disable-per-event.md) | 12 |
-| 16 | [Waiting Room: Dockerfile and compose entry](16-waiting-room-dockerfile-and-compose-entry.md) | 14 |
+| 12 | [Waiting Room: join queue and see position](../done/12-waiting-room-join-queue-and-see-position.md) | 04 |
+| 13 | [Waiting Room: admission worker and queue token](../done/13-waiting-room-admission-worker-and-queue-token.md) | 12 |
+| 14 | [Waiting Room: status returns token when admitted](../done/14-waiting-room-status-returns-token-when-admitted.md) | 13 |
+| 15 | [Waiting Room: enable or disable per event](../done/15-waiting-room-enable-or-disable-per-event.md) | 12 |
+| 16 | [Waiting Room: Dockerfile and compose entry](../done/16-waiting-room-dockerfile-and-compose-entry.md) | 14 |
 
 ### Gateway basics
 

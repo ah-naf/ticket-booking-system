@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 Shared Postgres and Redis helpers (`pkg/db`, `pkg/redis`)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `POST /events` accepts name, venue, city, category, start time, and seats (label and price each). Returns 201 with the event id
 - [x] Migration creates tables in schema `event`: venues, events, seat layout

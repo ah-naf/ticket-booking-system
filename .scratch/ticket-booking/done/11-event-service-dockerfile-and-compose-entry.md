@@ -4,9 +4,9 @@
 
 **Blocked by:** 08 Event Service: get event by id
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Multi-stage Dockerfile under `deploy/docker/` builds a small static binary image, running as a non-root user
 - [x] Compose service `event` on port 8081 depends on healthy Postgres, runs migrations on start
-- [ ] `curl localhost:8081/healthz` returns 200 after `make up`
+- [x] `curl localhost:8081/healthz` returns 200 after `make up`
 - [x] Image build is wired as `make image-event`

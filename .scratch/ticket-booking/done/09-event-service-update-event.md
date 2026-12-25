@@ -4,7 +4,7 @@
 
 **Blocked by:** 07 Event Service: create event with seat layout
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `PUT /events/{id}` updates name, venue, city, category, and start time. Returns 200 with the updated event
 - [x] Seat layout is not editable in this ticket. A body that changes seats returns 400

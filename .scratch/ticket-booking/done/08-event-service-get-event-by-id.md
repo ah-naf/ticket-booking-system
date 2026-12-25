@@ -4,7 +4,7 @@
 
 **Blocked by:** 07 Event Service: create event with seat layout
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `GET /events/{id}` returns 200 with event, venue, and seat layout. Unknown id returns 404 with the standard error shape
 - [x] Response header `Cache-Control: public, s-maxage=60, stale-while-revalidate=300, stale-if-error=3600`

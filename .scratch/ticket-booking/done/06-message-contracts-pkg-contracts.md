@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 Repo skeleton and Makefile
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Go types for the envelope: `message_id` (UUID), `type`, `occurred_at`, `payload`
 - [x] Payload types for: `event.created`, `event.updated`, `payment.succeeded`, `payment.failed`, `booking.confirmed`, `booking.cancelled`, `booking.rejected`, `user.registered`, `user.updated`. Booking events carry `user_id` and never an email
