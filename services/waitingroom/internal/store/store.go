@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"ticketbooking/pkg/queuetoken"
 	"ticketbooking/pkg/redis"
 	"time"
@@ -116,4 +117,39 @@ func (s *Store) Admitted(ctx context.Context, eventID int64, userID string) (ttl
 		return ttl, false, err
 	}
 	return ttl, ttl > 0, nil
+}
+
+func (s *Store) Enable(ctx context.Context, eventID int64, ratePerMinute int) error {
+	return s.rdb.HSet(ctx, "waitingroom:config", strconv.FormatInt(eventID, 10), ratePerMinute).Err()
+}
+
+func (s *Store) Disable(ctx context.Context, eventID int64) error {
+	return s.rdb.HDel(ctx, "waitingroom:config", strconv.FormatInt(eventID, 10)).Err()
+}
+
+func (s *Store) Enabled(ctx context.Context, eventID int64) (bool, error) {
+	return s.rdb.HExists(ctx, "waitingroom:config", strconv.FormatInt(eventID, 10)).Result()
+}
+
+func (s *Store) Rates(ctx context.Context) (map[int64]int, error) {
+	raw, err := s.rdb.HGetAll(ctx, "waitingroom:config").Result()
+	if err != nil {
+		return nil, err
+	}
+
+	result := make(map[int64]int)
+	for k, v := range raw {
+		newKey, err := strconv.ParseInt(k, 10, 64)
+		if err != nil {
+			return nil, err
+		}
+
+		newVal, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, err
+		}
+
+		result[newKey] = newVal
+	}
+	return result, nil
 }

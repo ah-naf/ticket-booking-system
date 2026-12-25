@@ -23,13 +23,18 @@ type env struct {
 	redis *redis.Client
 }
 
-func setup(t *testing.T) (func(method, path, user string) *httptest.ResponseRecorder, env) {
+func setup(t *testing.T) (func(method, path, user string, body ...string) *httptest.ResponseRecorder, env) {
 	rdb := redistest.New(t)
 	s := store.New(rdb)
+
+	if err := s.Enable(context.Background(), 1, 60); err != nil {
+		t.Fatal(err)
+	}
+
 	mux := http.NewServeMux()
 	New(s, secret).Register(mux)
-	return func(method, path, user string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, path, nil)
+	return func(method, path, user string, body ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(strings.Join(body, "")))
 		if user != "" {
 			r.Header.Set("X-User-Id", user)
 		}
@@ -75,7 +80,7 @@ func TestAdmittedGetsToken(t *testing.T) {
 	ctx := context.Background()
 	do("POST", "/queue/1/join", "alice")
 	do("POST", "/queue/1/join", "bob")
-	worker.New(e.store, 60).Tick(ctx) // admits one user
+	worker.New(e.store).Tick(ctx) // admits one user
 
 	read := func(method, path, user string) (body struct {
 		State     string    `json:"state"`
@@ -118,4 +123,50 @@ func TestAdmittedGetsToken(t *testing.T) {
 	if b := read("GET", "/queue/1/status", "alice"); b.State != "none" || b.Token != "" {
 		t.Fatalf("expired: %+v", b)
 	}
+}
+
+func TestConfig(t *testing.T) {
+	do, e := setup(t)
+	check := func(method, path, body string, code int, want string) {
+		t.Helper()
+		w := do(method, path, "", body)
+		if w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s %s %s: got %d %s", method, path, body, w.Code, w.Body)
+		}
+	}
+	rate := func(want int) {
+		t.Helper()
+		rates, err := e.store.Rates(context.Background())
+		if err != nil || rates[7] != want {
+			t.Fatalf("rate: %v, %v; want %d", rates, err, want)
+		}
+	}
+
+	check("GET", "/internal/queue/7/enabled", "", 200, `{"enabled":false}`)
+
+	check("PUT", "/queue/7/config", `{"enabled":true,"rate_per_minute":60}`, 204, "")
+	check("GET", "/internal/queue/7/enabled", "", 200, `{"enabled":true}`)
+	rate(60)
+
+	check("PUT", "/queue/7/config", `{"enabled":true,"rate_per_minute":120}`, 204, "")
+	rate(120)
+
+	check("PUT", "/queue/7/config", `nope`, 400, `"invalid_json"`)
+	for _, body := range []string{
+		`{}`,
+		`{"enabled":true}`,
+		`{"enabled":true,"rate_per_minute":0}`,
+		`{"enabled":true,"rate_per_minute":-1}`,
+		`{"enabled":true,"rate_per_minute":100001}`,
+	} {
+		check("PUT", "/queue/7/config", body, 400, `"invalid_config"`)
+	}
+	rate(120)
+
+	check("PUT", "/queue/abc/config", `{"enabled":false}`, 404, `"not_found"`)
+	check("GET", "/internal/queue/0/enabled", "", 404, `"not_found"`)
+
+	check("PUT", "/queue/7/config", `{"enabled":false}`, 204, "")
+	check("GET", "/internal/queue/7/enabled", "", 200, `{"enabled":false}`)
+	rate(0)
 }

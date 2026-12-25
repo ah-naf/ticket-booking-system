@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"ticketbooking/pkg/redis/redistest"
@@ -79,4 +80,39 @@ func TestAdmitted(t *testing.T) {
 	if err != nil || !ok || ttl <= 9*time.Minute || ttl > 10*time.Minute {
 		t.Fatalf("after: %v, %v, %v", ttl, ok, err)
 	}
+}
+
+func TestConfig(t *testing.T) {
+	s := New(redistest.New(t))
+	ctx := context.Background()
+
+	check := func(event int64, wantEnabled bool, wantRates map[int64]int) {
+		t.Helper()
+		enabled, err := s.Enabled(ctx, event)
+		if err != nil || enabled != wantEnabled {
+			t.Fatalf("enabled %d: %v, %v; want %v", event, enabled, err, wantEnabled)
+		}
+		rates, err := s.Rates(ctx)
+		if err != nil || !maps.Equal(rates, wantRates) {
+			t.Fatalf("rates: %v, %v; want %v", rates, err, wantRates)
+		}
+	}
+
+	check(1, false, map[int64]int{})
+
+	if err := s.Enable(ctx, 1, 60); err != nil {
+		t.Fatal(err)
+	}
+	check(1, true, map[int64]int{1: 60})
+	check(2, false, map[int64]int{1: 60})
+
+	if err := s.Enable(ctx, 1, 120); err != nil {
+		t.Fatal(err)
+	}
+	check(1, true, map[int64]int{1: 120})
+
+	if err := s.Disable(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	check(1, false, map[int64]int{})
 }

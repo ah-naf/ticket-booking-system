@@ -17,14 +17,9 @@ func main() {
 
 	redisAddr := env.Str("WAITINGROOM_REDIS_ADDR", "localhost:6379")
 	addr := env.Str("WAITINGROOM_ADDR", ":8086")
-	perMinute := env.Int("WAITINGROOM_ADMIT_PER_MINUTE", 500)
 	waitingRoomSecret := env.Required("WAITINGROOM_TOKEN_SECRET")
 	if err := env.Err(); err != nil {
 		log.Fatal(err)
-	}
-
-	if perMinute <= 0 {
-		log.Fatal("WAITINGROOM_ADMIT_PER_MINUTE must be greater than 0")
 	}
 
 	if len(waitingRoomSecret) < 32 {
@@ -46,7 +41,7 @@ func main() {
 	done := make(chan struct{})
 
 	go func() {
-		worker.New(redisStore, perMinute).Run(workerCtx)
+		worker.New(redisStore).Run(workerCtx)
 		close(done)
 	}()
 
