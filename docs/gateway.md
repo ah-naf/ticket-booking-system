@@ -2,16 +2,17 @@
 
 nginx only. No custom proxy code. Files: `deploy/nginx/default.conf.template` (routes, headers, errors, timeouts), `deploy/nginx/16-gateway.envsh` (turns env vars into config lines), tests in `deploy/nginx/gateway_test.go` (real nginx in Docker, fake upstreams).
 
-Later tickets add to the same file: per-IP rate limit (18), image and compose entry (19), JWT and `auth_request` (57 and after).
+Later tickets add to the same file: image and compose entry (19), JWT and `auth_request` (57 and after).
 
 ## Request flow
 
 1. The client (or the load balancer) calls the gateway. nginx listens on 8080 inside the container (see Port).
 2. nginx resolves the client IP. `X-Forwarded-For` is believed only when the TCP peer is inside `TRUSTED_PROXIES`. Otherwise the socket address is used.
 3. nginx keeps the incoming `X-Request-Id` if it is 1 to 128 characters of `A-Za-z0-9._-`, otherwise it makes a new one.
-4. nginx picks a route by path (table below). No match is a 404 in the standard error shape. `/internal/**` is always a 404.
-5. nginx forwards to one instance of the service (round robin), with `X-Real-IP`, `X-Forwarded-For` (both the resolved client IP, never a client-supplied chain) and `X-Request-Id`.
-6. The response goes back with one `X-Request-Id` header. Errors made by nginx use `{"error":{"code":"...","message":"..."}}`. Responses from services, including their own 404s, pass through unchanged.
+4. nginx counts the request against the client IP's bucket. Over the limit is a 429 (see Rate limiting).
+5. nginx picks a route by path (table below). No match is a 404 in the standard error shape. `/internal/**` is always a 404.
+6. nginx forwards to one instance of the service (round robin), with `X-Real-IP`, `X-Forwarded-For` (both the resolved client IP, never a client-supplied chain) and `X-Request-Id`.
+7. The response goes back with one `X-Request-Id` header. Errors made by nginx use `{"error":{"code":"...","message":"..."}}`. Responses from services, including their own 404s, pass through unchanged.
 
 `GET /healthz` is answered by nginx itself (`{"status":"ok"}`) and never touches a service. The load balancer uses it.
 
@@ -43,11 +44,25 @@ nginx listens on 8080 in the container. The image runs as a non-root user, which
 | `PROXY_CONNECT_TIMEOUT` | `2s` | |
 | `PROXY_READ_TIMEOUT` | `10s` | Also the send timeout |
 | `MAX_FAILS`, `FAIL_TIMEOUT` | `2`, `10s` | After `MAX_FAILS` failures an instance is skipped for `FAIL_TIMEOUT` |
+| `RATE_LIMIT_RPS` | `10` | Requests per second allowed per client IP. Whole number |
+| `RATE_LIMIT_BURST` | `20` | Extra requests allowed at once above the rate |
+| `RATE_LIMIT_ZONE_SIZE` | `10m` | Memory for the per-IP counters |
 
 Values are operator config and are put into the nginx config as is. Do not take them from user input.
 
+## Rate limiting
+
+`limit_req` with zone `perip`, one bucket per client IP.
+
+- **Key:** the client IP resolved by `real_ip` (`$binary_remote_addr`), not the raw header. `X-Forwarded-For` counts only from `TRUSTED_PROXIES`, so a spoofed header from any other peer shares the socket IP's bucket.
+- **Over the limit:** 429 `{"error":{"code":"rate_limited",...}}` with `Retry-After: 1`. The first `RATE_LIMIT_BURST` extra requests pass at once (`nodelay`), the rest are rejected until the bucket refills at `RATE_LIMIT_RPS`. The request never reaches a service.
+- **Memory:** the zone has a fixed size (`RATE_LIMIT_ZONE_SIZE`). When it is full nginx evicts the least recently used entries, so memory cannot grow without bound.
+- **Not limited:** `/healthz`, and every path nginx answers itself with `return` (unknown paths, `/internal/**`). nginx runs `return` before `limit_req`. Only proxied routes are counted.
+- **Ceiling:** each nginx instance counts on its own. With N instances the effective limit is about N times the setting. The CDN WAF rule is the main per-IP defence, this is the backstop.
+
 ## Failures
 
+- Over the rate limit: 429 (`rate_limited`), see Rate limiting.
 - Instance refuses or resets: nginx tries the next instance, then answers 502 (`bad_gateway`).
 - Instance times out: 504 (`gateway_timeout`).
 - Passive health check: `max_fails` and `fail_timeout` take a bad instance out of rotation. nginx ignores them for a service with a single address.

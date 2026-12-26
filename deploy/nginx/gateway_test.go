@@ -129,11 +129,15 @@ type gateway struct {
 func startGateway(t *testing.T, env map[string]string) *gateway {
 	t.Helper()
 	ctx := context.Background()
+	e := map[string]string{"RATE_LIMIT_RPS": "1000", "RATE_LIMIT_BURST": "1000"}
+	for k, v := range env {
+		e[k] = v
+	}
 	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        image,
 			ExposedPorts: []string{"8080/tcp"},
-			Env:          env,
+			Env:          e,
 			Files: []testcontainers.ContainerFile{
 				{HostFilePath: "default.conf.template", ContainerFilePath: "/etc/nginx/templates/default.conf.template", FileMode: 0o644},
 				{HostFilePath: "16-gateway.envsh", ContainerFilePath: "/docker-entrypoint.d/16-gateway.envsh", FileMode: 0o755},
@@ -442,9 +446,64 @@ func TestRenderedConfig(t *testing.T) {
 	}
 	run("nginx", "-t")
 	dump := run("nginx", "-T")
-	for _, want := range []string{"server 10.0.0.1:8081 max_fails=3 fail_timeout=10s;", "server 10.0.0.2:8081 max_fails=3", "set_real_ip_from 10.0.0.0/16;", "set_real_ip_from fd00::/8;"} {
+	for _, want := range []string{"server 10.0.0.1:8081 max_fails=3 fail_timeout=10s;", "server 10.0.0.2:8081 max_fails=3", "set_real_ip_from 10.0.0.0/16;", "set_real_ip_from fd00::/8;", "zone=perip:10m rate=1000r/s;"} {
 		if !strings.Contains(dump, want) {
 			t.Errorf("rendered config lacks %q", want)
 		}
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	up := named(t, "ok")
+	gw := startGateway(t, map[string]string{"EVENT_ADDRS": up.addr(), "RATE_LIMIT_RPS": "1", "RATE_LIMIT_BURST": "2"})
+
+	for i := 0; i < 3; i++ { // 1 + burst of 2
+		if resp, _ := gw.do(t, "GET", "/events/1", nil); resp.StatusCode != 200 {
+			t.Fatalf("request %d got %d", i, resp.StatusCode)
+		}
+	}
+	resp, body := gw.do(t, "GET", "/events/1", nil)
+	if resp.StatusCode != 429 || errorCode(t, body) != "rate_limited" {
+		t.Fatalf("got %d %q", resp.StatusCode, body)
+	}
+	if resp.Header.Get("Retry-After") == "" {
+		t.Fatal("no Retry-After")
+	}
+	if got := resp.Header.Values("X-Request-Id"); len(got) != 1 {
+		t.Fatalf("X-Request-Id: %v", got)
+	}
+	if n := len(up.hits()); n != 3 {
+		t.Fatalf("upstream saw %d, want 3", n)
+	}
+
+	if resp, _ := gw.do(t, "GET", "/healthz", nil); resp.StatusCode != 200 {
+		t.Fatalf("healthz limited: %d", resp.StatusCode)
+	}
+
+	time.Sleep(1500 * time.Millisecond)
+	if resp, _ := gw.do(t, "GET", "/events/1", nil); resp.StatusCode != 200 {
+		t.Fatalf("after wait got %d", resp.StatusCode)
+	}
+}
+
+func TestRateLimitKey(t *testing.T) {
+	cases := []struct {
+		name, trusted string
+		shared        bool
+	}{
+		{"trusted peer: each client IP has its own bucket", "0.0.0.0/0", false},
+		{"untrusted peer: spoofed header shares the socket IP bucket", "", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			gw := startGateway(t, map[string]string{"RATE_LIMIT_RPS": "1", "RATE_LIMIT_BURST": "1", "TRUSTED_PROXIES": c.trusted})
+			for i := 0; i < 3; i++ { // exhaust the first IP: 1 + burst of 1, then 429
+				gw.do(t, "GET", "/events/1", map[string]string{"X-Forwarded-For": "198.51.100.1"})
+			}
+			resp, _ := gw.do(t, "GET", "/events/1", map[string]string{"X-Forwarded-For": "198.51.100.2"})
+			if (resp.StatusCode == 429) != c.shared {
+				t.Fatalf("second IP got %d, shared bucket = %v", resp.StatusCode, c.shared)
+			}
+		})
 	}
 }

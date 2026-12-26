@@ -9,6 +9,12 @@ upstream search      { ${SEARCH_SERVERS} }
 upstream payment     { ${PAYMENT_SERVERS} }
 upstream waitingroom { ${WAITINGROOM_SERVERS} }
 
+map $uri $limit_key {
+    /healthz "";
+    default $binary_remote_addr;
+}
+limit_req_zone $limit_key zone=perip:${RATE_LIMIT_ZONE_SIZE} rate=${RATE_LIMIT_RPS}r/s;
+
 server {
     listen 8080;
     default_type application/json;
@@ -31,6 +37,11 @@ server {
     proxy_read_timeout ${PROXY_READ_TIMEOUT};
     proxy_next_upstream error timeout;
 
+    limit_req zone=perip burst=${RATE_LIMIT_BURST} nodelay;
+    limit_req_status 429;
+    limit_req_log_level warn;
+    
+    error_page 429 @rate_limited;
     error_page 404 @not_found;
     error_page 502 @bad_gateway;
     error_page 504 @gateway_timeout;
@@ -38,6 +49,12 @@ server {
     location @not_found       { internal; return 404 '{"error":{"code":"not_found","message":"route not found"}}'; }
     location @bad_gateway     { internal; return 502 '{"error":{"code":"bad_gateway","message":"upstream unavailable"}}'; }
     location @gateway_timeout { internal; return 504 '{"error":{"code":"gateway_timeout","message":"upstream timed out"}}'; }
+    location @rate_limited {
+        internal;
+        add_header Retry-After 1 always;
+        add_header X-Request-Id $req_id always;
+        return 429 '{"error":{"code":"rate_limited","message":"too many requests"}}';
+    }
     
     location = /healthz {
         access_log off;
