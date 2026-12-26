@@ -60,6 +60,26 @@ services:
       redis:
         condition: service_healthy
 
+  gateway:
+    build:
+      context: .
+      dockerfile: deploy/docker/gateway.Dockerfile
+    image: ticketbooking/gateway
+    environment:
+      EVENT_ADDRS: event:8081
+      WAITINGROOM_ADDRS: waitingroom:8086
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      event:
+        condition: service_started
+      waitingroom:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
   flocidata:

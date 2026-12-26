@@ -2,7 +2,7 @@
 
 nginx only. No custom proxy code. Files: `deploy/nginx/default.conf.template` (routes, headers, errors, timeouts), `deploy/nginx/16-gateway.envsh` (turns env vars into config lines), tests in `deploy/nginx/gateway_test.go` (real nginx in Docker, fake upstreams).
 
-Later tickets add to the same file: image and compose entry (19), JWT and `auth_request` (57 and after).
+Later tickets add to the same file: JWT and `auth_request` (57 and after).
 
 ## Request flow
 
@@ -75,8 +75,19 @@ Values are operator config and are put into the nginx config as is. Do not take 
 3. Add a row to `routed` (and near misses to `notFound`) in `TestRoutes`, and a row to the table above.
 4. Run `go test ./deploy/nginx/`.
 
+## Image and compose
+
+`deploy/docker/gateway.Dockerfile` builds on `nginxinc/nginx-unprivileged` (non-root, uid 101). It copies the template to `/etc/nginx/templates/` and the script to `/docker-entrypoint.d/`. The image entrypoint renders the config from environment variables at start. Build it with `make image-gateway`.
+
+The compose service `gateway` publishes `127.0.0.1:8080:8080`. `docker compose up` does not rebuild an existing image, so after editing the Dockerfile or the nginx files run `docker compose up -d --build gateway`.
+
+Health: the compose healthcheck calls `GET /healthz`, which nginx answers itself. Healthy means nginx is up with a valid config. It says nothing about the services behind it, so one dead service only turns its own routes into 502. Check a service directly on its published port (Event `8081`, Waiting Room `8086`).
+
+To add a service to compose, add its `*_ADDRS` line to the `gateway` environment (`<service>:<port>`) and a `depends_on` entry with `condition: service_started`.
+
 ## Known limits
 
 - A name that resolves to several addresses (A and AAAA, or several A records) becomes several instances inside nginx. nginx resolves names once, when it starts or reloads.
-- nginx refuses to start when an upstream host name does not resolve. Ticket 19 must handle services that are not running in compose.
+- nginx refuses to start when an upstream host name does not resolve. In compose, only services that have a compose entry get a `*_ADDRS` value. The others keep the default `127.0.0.1:9` and answer 502. Never point `*_ADDRS` at a service name that compose does not define.
+- Because names are resolved once, recreating a service (new container IP) leaves the gateway talking to the old address. Run `docker compose restart gateway` after it.
 - `X-User-*` headers from the client are not stripped yet. Ticket 57 does that together with authentication.

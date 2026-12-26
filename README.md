@@ -23,3 +23,4 @@ Local stack: copy `.env.example` to `.env`, then `make up`, `make down`, `make r
 | Postgres | 5432 |
 | Redis | 6379 |
 | Floci (AWS) | 4566 |
+| Gateway | 8080 |

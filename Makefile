@@ -27,3 +27,6 @@ image-event:
 
 image-waitingroom:
 	docker build -f deploy/docker/waitingroom.Dockerfile -t ticketbooking/waitingroom .
+
+image-gateway:
+	docker build -f deploy/docker/gateway.Dockerfile -t ticketbooking/gateway .
