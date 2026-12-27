@@ -18,6 +18,7 @@ Every message is this JSON. SNS to SQS uses raw delivery, so consumers see it di
 ## Rules
 
 - Topic name is the type with `.` replaced by `-`.
+- AWS requires FIFO topics, queues and DLQs to end in `.fifo` (`payment-succeeded.fifo`, `payment-refunds-q.fifo`, `payment-refunds-q-dlq.fifo`). Names in this document are the logical names without the suffix. Services read ARNs and URLs from `deploy/terraform/envs/local/messaging.env` and never build names. FIFO: every topic except `event-*`, every queue except `booking-inventory-q` and `search-index-q`.
 - Partition key is the FIFO `MessageGroupId`. Standard queues ignore it. FIFO `MessageDeduplicationId` is `message_id`.
 - Booking and payment events carry `user_id` only, never an email. Notification looks up contact info from `user.*` events.
 - `user_id` is the Keycloak `sub` (string). Other IDs are 64-bit integers.

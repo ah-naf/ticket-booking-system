@@ -1,4 +1,4 @@
-.PHONY: build test lint up down reset smoke-tf image-event image-waitingroom
+.PHONY: build test lint up down reset smoke-tf image-event image-waitingroom tf-test tf-local-apply tf-local-destroy tf-local-verify
 
 build:
 	go build ./...
@@ -30,3 +30,19 @@ image-waitingroom:
 
 image-gateway:
 	docker build -f deploy/docker/gateway.Dockerfile -t ticketbooking/gateway .
+
+TF_LOCAL = deploy/terraform/envs/local
+
+tf-test:
+	cd deploy/terraform/modules/messaging && terraform init -input=false && terraform test
+
+tf-local-apply:
+	cd $(TF_LOCAL) && terraform init -input=false && terraform apply -auto-approve -input=false
+	cd $(TF_LOCAL) && terraform output -raw env_file > messaging.env
+
+tf-local-destroy:
+	cd $(TF_LOCAL) && terraform destroy -auto-approve -input=false
+	rm -f $(TF_LOCAL)/messaging.env
+
+tf-local-verify:
+	$(TF_LOCAL)/verify.sh

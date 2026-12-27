@@ -7,3 +7,4 @@
 *.tfstate
 *.tfstate.*
 crash.log
+deploy/terraform/envs/local/messaging.env

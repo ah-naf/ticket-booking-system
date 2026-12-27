@@ -19,6 +19,21 @@ Result of `make smoke-tf` (`deploy/terraform/smoke/`) against `floci/floci` with
 
 No resource failed in the final run.
 
+## Messaging module (ticket 20)
+
+Checked on 2026-12-26 with `make tf-local-apply` and `make tf-local-verify`.
+
+| Feature | Result |
+|---|---|
+| FIFO SNS topic (`fifo_topic`) feeding a FIFO SQS queue, raw message delivery | applies and works: publish with `MessageGroupId` and `MessageDeduplicationId`, the raw body arrives |
+| FIFO DLQ and `redrive_policy` (`maxReceiveCount = 5`) | applies, settings read back correctly. A message actually moving to the DLQ after 5 receives was not tested |
+| Standard topic to two standard queues (fan-out) | applies and works |
+
+So the standard-queue fallback is not needed: all FIFO queues in `ARCHITECTURE.md` are FIFO locally too. Names must end in `.fifo`, see `docs/contracts.md`.
+
+- Each `aws_sqs_queue_policy` takes about 25 s to create. A full apply (36 resources) is slow, it is not hung.
+- The ticket asks for an AWS CLI check. The delivery check in `deploy/terraform/envs/local/verify.sh` uses `curl --aws-sigv4` because of the CLI crash below.
+
 ## Things that went wrong on the way
 
 - **No Docker socket, no data stores.** The first run mounted no `/var/run/docker.sock`. `aws_opensearch_domain` then never became ready and `terraform destroy` hung past the provider's 60 minute default. RDS, ElastiCache and OpenSearch need the socket so Floci can start containers. The compose file now mounts it. This gives the Floci container control of the host Docker daemon, so use it for local development only.
