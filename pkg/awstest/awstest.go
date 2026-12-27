@@ -4,6 +4,7 @@ package awstest
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -123,4 +124,41 @@ func (f *Floci) Receive(t *testing.T, queueURL string, wait time.Duration) []str
 			return bodies
 		}
 	}
+}
+
+// QueueWithDLQ creates a standard queue with a 1 s visibility timeout and a DLQ it moves to after 5 receives.
+func (f *Floci) QueueWithDLQ(t *testing.T, name string) (url, dlqURL string) {
+	t.Helper()
+	ctx := context.Background()
+	dlq, err := f.SQS.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(name + "-dlq")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.SQS.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{QueueUrl: dlq.QueueUrl, AttributeNames: []types.QueueAttributeName{"QueueArn"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	redrive, _ := json.Marshal(map[string]any{"deadLetterTargetArn": a.Attributes["QueueArn"], "maxReceiveCount": 5})
+	q, err := f.SQS.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(name),
+		Attributes: map[string]string{"VisibilityTimeout": "1", "RedrivePolicy": string(redrive)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *q.QueueUrl, *dlq.QueueUrl
+}
+
+// Depth returns how many messages are in the queue, visible or in flight.
+func (f *Floci) Depth(t *testing.T, queueURL string) int {
+	t.Helper()
+	a, err := f.SQS.GetQueueAttributes(context.Background(), &sqs.GetQueueAttributesInput{QueueUrl: aws.String(queueURL),
+		AttributeNames: []types.QueueAttributeName{"ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, v := range a.Attributes {
+		i, _ := strconv.Atoi(v)
+		n += i
+	}
+	return n
 }

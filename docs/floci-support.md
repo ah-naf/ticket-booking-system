@@ -26,7 +26,7 @@ Checked on 2026-12-26 with `make tf-local-apply` and `make tf-local-verify`.
 | Feature | Result |
 |---|---|
 | FIFO SNS topic (`fifo_topic`) feeding a FIFO SQS queue, raw message delivery | applies and works: publish with `MessageGroupId` and `MessageDeduplicationId`, the raw body arrives |
-| FIFO DLQ and `redrive_policy` (`maxReceiveCount = 5`) | applies, settings read back correctly. A message actually moving to the DLQ after 5 receives was not tested |
+| FIFO DLQ and `redrive_policy` (`maxReceiveCount = 5`) | applies, settings read back correctly. A message moving to the DLQ after 5 receives works on a standard queue with the same `RedrivePolicy` (ticket 22, `pkg/consumer`). Not tested on a FIFO queue |
 | Standard topic to two standard queues (fan-out) | applies and works |
 
 So the standard-queue fallback is not needed: all FIFO queues in `ARCHITECTURE.md` are FIFO locally too. Names must end in `.fifo`, see `docs/contracts.md`.
