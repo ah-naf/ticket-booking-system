@@ -23,4 +23,7 @@ Local stack: copy `.env.example` to `.env`, then `make up`, `make down`, `make r
 | Postgres | 5432 |
 | Redis | 6379 |
 | Floci (AWS) | 4566 |
+| OpenSearch | 9200 |
 | Gateway | 8080 |
+
+OpenSearch listens on `127.0.0.1:9200` only, with security off, for local use. Check it with `sh deploy/docker/verify-opensearch.sh` after `make up`.

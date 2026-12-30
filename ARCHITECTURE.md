@@ -4,7 +4,7 @@ Built incrementally. Add a component only when a load test or failure shows the 
 
 ## Current: Step 8 (adds CDN and load balancer)
 
-Six services plus Keycloak (open source identity provider), AWS SNS + SQS for async events, one Postgres database (schema per service), Elasticsearch for search, Redis for holds and waiting room, Stripe for payment. Traffic enters through a CDN and a load balancer in front of multiple gateway instances.
+Six services plus Keycloak (open source identity provider), AWS SNS + SQS for async events, one Postgres database (schema per service), OpenSearch for search, Redis for holds and waiting room, Stripe for payment. Traffic enters through a CDN and a load balancer in front of multiple gateway instances.
 
 Visual version: `architecture.excalidraw`.
 
@@ -36,7 +36,7 @@ flowchart LR
     end
 
     ES --> EDB
-    SS --> EL[(Elasticsearch<br/>index: events)]
+    SS --> EL[(OpenSearch<br/>index: events)]
     BS --> BDB
     PS --> PDB
     NS --> NDB
@@ -75,12 +75,12 @@ The gateway is nginx (routing, rate limits) plus a small Go service, `authz`, th
 | Role | Source of truth for catalog | Query-optimized copy of events | Inventory, holds, bookings | Stripe wrapper, payment records | Email / SMS delivery |
 | Load | Low-medium reads, rare writes | Read-heavy | Write-heavy, bursty | Low, spiky | Bursty after confirms |
 | Consistency | Strong for writes | Eventual | Strong required | Strong required | At-least-once, deduped |
-| Owns | `events`, `venues`, seat layout | Elasticsearch index `events` | `seat_inventory`, `bookings`, Redis holds | `payments`, `stripe_events` | `notifications`, templates |
+| Owns | `events`, `venues`, seat layout | OpenSearch index `events` | `seat_inventory`, `bookings`, Redis holds | `payments`, `stripe_events` | `notifications`, templates |
 | Scales by | Cache, replicas | Add ES nodes, shards, replicas | Sharding by `event_id` | Stripe does the heavy work | More consumers in group |
 
 Rules:
 
-- One Postgres database, one schema per service (`event`, `booking`, `payment`, `notification`, plus `keycloak` owned by Keycloak). Search uses Elasticsearch, not Postgres.
+- One Postgres database, one schema per service (`event`, `booking`, `payment`, `notification`, plus `keycloak` owned by Keycloak). Search uses OpenSearch, not Postgres.
 - One DB role per service. Role has access to its own schema only.
 - No cross-schema joins. No cross-schema foreign keys.
 - Shared database is physical convenience only. Ownership stays strict.
@@ -133,7 +133,7 @@ Idempotent consumers:
 
 - Duplicates will arrive. Consumer handles each `message_id` once.
 - Table `processed_messages(message_id PK)` in consumer schema. Insert in the same transaction as the effect.
-- Or natural idempotency: `INSERT ... ON CONFLICT DO NOTHING`, Elasticsearch upsert by `_id`, `UPDATE ... WHERE status='pending'`.
+- Or natural idempotency: `INSERT ... ON CONFLICT DO NOTHING`, OpenSearch upsert by `_id`, `UPDATE ... WHERE status='pending'`.
 - FIFO dedupe window is only 5 minutes. It does not replace idempotent consumers.
 - Failure: consumer does not delete the message. It reappears after the visibility timeout. After 5 receives it moves to the DLQ. A bad message never blocks the queue.
 
@@ -344,7 +344,7 @@ Origin protection and client IP:
 Behind the gateway:
 
 - Each service runs 2+ instances. The gateway balances to them with nginx `upstream` and health checks. Alternatives: an internal ALB per service, or a Kubernetes Service.
-- Services are stateless: state lives in Postgres, Redis, Elasticsearch, SQS.
+- Services are stateless: state lives in Postgres, Redis, OpenSearch, SQS.
 
 Hot-sale effect: the CDN absorbs static and event-page traffic. The waiting room page is static. Only `/queue/**` polling, holds, and bookings reach the origin.
 
@@ -507,7 +507,7 @@ erDiagram
     }
 ```
 
-Elasticsearch index `events` (denormalized, one document per event, `event_id` is the document `_id`):
+OpenSearch index `events` (denormalized, one document per event, `event_id` is the document `_id`):
 
 | Field | Type | Use |
 |---|---|---|
@@ -587,7 +587,7 @@ sequenceDiagram
         B->>B: tx: insert seat_inventory (ON CONFLICT DO NOTHING)
     and Search consumes
         K->>S: event.created
-        S->>S: upsert Elasticsearch document by event_id
+        S->>S: upsert OpenSearch document by event_id
     end
 ```
 
@@ -604,7 +604,7 @@ Failure cases:
 sequenceDiagram
     participant C as Client
     participant S as Search Service
-    participant E as Elasticsearch
+    participant E as OpenSearch
 
     C->>S: GET /search?q=coldpay&city=dhaka
     S->>E: multi_match (fuzzy) + filters
@@ -613,7 +613,7 @@ sequenceDiagram
     Note over C: Client opens event, calls Booking for live seats
 ```
 
-Why Elasticsearch over Postgres full-text:
+Why OpenSearch over Postgres full-text:
 
 - Relevance ranking, typo tolerance (`coldpay` finds Coldplay), autocomplete, facets.
 - Search load leaves the booking database. A heavy search cannot slow bookings. Postgres full-text would share the same instance.
@@ -623,7 +623,7 @@ Why Elasticsearch over Postgres full-text:
 Rules:
 
 - Event Service is the source of truth. The index is derived.
-- Elasticsearch down: search fails, booking keeps working. Event pages still load by `event_id`.
+- OpenSearch down: search fails, booking keeps working. Event pages still load by `event_id`.
 - Results show no seat availability. Booking Service gives live status.
 - Reindex job: build `events_v2` from Event Service, then swap the `events` alias to it. Zero downtime. Fixes drift and mapping changes.
 
@@ -767,7 +767,7 @@ Database replicas, sharding, user profile service, analytics consumer, multi-reg
 9. Reconciliation job is not built yet.
 10. Waiting room Redis is a single instance. Crash loses queue order. Needs persistence or replica.
 11. Waiting room admits by rate, not by live backend capacity. Adaptive admission later.
-12. Elasticsearch is a single node. Needs 3 nodes for production. Not needed at current load.
+12. OpenSearch is a single node. Needs 3 nodes for production. Not needed at current load.
 13. Outbox relay polls. Adds latency (about 100 ms to 1 s). Shorten the interval, keep the partial index. Log-based CDC (Debezium) targets Kafka, not SNS.
 14. DLQ redrive is built in, but CloudWatch alarms on DLQ depth must be set up.
 15. Notification stores `channel_prefs` but has no unsubscribe link or preferences UI yet.
