@@ -12,8 +12,8 @@ var at = time.Date(2026, 3, 1, 19, 0, 0, 0, time.UTC)
 
 func samples() []Payload {
 	return []Payload{
-		&EventCreated{EventID: 1, Name: "n", VenueName: "v", City: "c", Category: "k", StartsAt: at, Seats: []Seat{{"A1", 100}}},
-		&EventUpdated{EventID: 1, Name: "n", VenueName: "v", City: "c", Category: "k", StartsAt: at, Seats: []Seat{{"A1", 100}}},
+		&EventCreated{EventID: 1, Name: "n", VenueName: "v", City: "c", Category: "k", StartsAt: at, Seats: []Seat{{"A1", 100}}, Version: 1},
+		&EventUpdated{EventID: 1, Name: "n", VenueName: "v", City: "c", Category: "k", StartsAt: at, Seats: []Seat{{"A1", 100}}, Version: 2},
 		&PaymentSucceeded{PaymentID: 1, BookingID: 2, UserID: "u", Amount: 100, Currency: "usd"},
 		&PaymentFailed{PaymentID: 1, BookingID: 2, UserID: "u", Reason: "declined"},
 		&BookingConfirmed{BookingID: 2, UserID: "u", EventID: 1, EventName: "n", StartsAt: at, Seats: []string{"A1"}},
@@ -63,6 +63,9 @@ func TestMissingFields(t *testing.T) {
 	}
 	if _, err := Encode(&BookingRejected{}); err == nil {
 		t.Error("encode empty payload: want error")
+	}
+	if _, err := Encode(&EventCreated{EventID: 1, Name: "n", VenueName: "v", City: "c", Category: "k", StartsAt: at, Seats: []Seat{{"A1", 100}}}); err == nil {
+		t.Error("event without version: want error")
 	}
 	for _, bad := range []string{
 		`{"type":"x","occurred_at":"2026-01-01T00:00:00Z","payload":{}}`,

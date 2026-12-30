@@ -73,8 +73,8 @@ func (f *Floci) Topic(t *testing.T, name string) string {
 	return *out.TopicArn
 }
 
-// Queue creates a queue subscribed to topicARN with raw delivery and returns its URL.
-func (f *Floci) Queue(t *testing.T, name, topicARN string) string {
+// Queue creates a queue subscribed to topicARN and any more topics with raw delivery and returns its URL.
+func (f *Floci) Queue(t *testing.T, name, topicARN string, more ...string) string {
 	t.Helper()
 	ctx := context.Background()
 	attrs := map[string]string{}
@@ -90,17 +90,20 @@ func (f *Floci) Queue(t *testing.T, name, topicARN string) string {
 		t.Fatal(err)
 	}
 	arn := a.Attributes["QueueArn"]
+	arns := append([]string{topicARN}, more...)
 	policy, _ := json.Marshal(map[string]any{"Version": "2012-10-17", "Statement": []map[string]any{{
 		"Effect": "Allow", "Principal": map[string]string{"Service": "sns.amazonaws.com"},
 		"Action": "sqs:SendMessage", "Resource": arn,
-		"Condition": map[string]any{"ArnEquals": map[string]string{"aws:SourceArn": topicARN}},
+		"Condition": map[string]any{"ArnEquals": map[string]any{"aws:SourceArn": arns}},
 	}}})
 	if _, err := f.SQS.SetQueueAttributes(ctx, &sqs.SetQueueAttributesInput{QueueUrl: q.QueueUrl, Attributes: map[string]string{"Policy": string(policy)}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.SNS.Subscribe(ctx, &sns.SubscribeInput{TopicArn: aws.String(topicARN), Protocol: aws.String("sqs"), Endpoint: aws.String(arn),
-		Attributes: map[string]string{"RawMessageDelivery": "true"}}); err != nil {
-		t.Fatal(err)
+	for _, topic := range arns {
+		if _, err := f.SNS.Subscribe(ctx, &sns.SubscribeInput{TopicArn: aws.String(topic), Protocol: aws.String("sqs"), Endpoint: aws.String(arn),
+			Attributes: map[string]string{"RawMessageDelivery": "true"}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return *q.QueueUrl
 }

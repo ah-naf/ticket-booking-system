@@ -5,10 +5,13 @@ import (
 	"embed"
 	"errors"
 	"io/fs"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"ticketbooking/pkg/contracts"
+	"ticketbooking/pkg/outbox"
 	"ticketbooking/services/event/internal/domain"
 )
 
@@ -48,12 +51,16 @@ func (s *Store) Create(ctx context.Context, e domain.Event) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+
 	for _, seat := range e.Seats {
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO seat_layout (event_id, label, price) VALUES ($1, $2, $3)`,
 			id, seat.Label, seat.Price); err != nil {
 			return 0, err
 		}
+	}
+	if err := enqueue(ctx, tx, "event-created", id, 1, e); err != nil {
+		return 0, err
 	}
 	return id, tx.Commit(ctx)
 }
@@ -87,6 +94,25 @@ func (s *Store) Get(ctx context.Context, id int64) (domain.Event, error) {
 	return e, rows.Err()
 }
 
+// enqueue writes the event snapshot to the outbox in tx, so it commits or rolls back with the change.
+func enqueue(ctx context.Context, tx pgx.Tx, topic string, id, version int64, e domain.Event) error {
+	seats := make([]contracts.Seat, len(e.Seats))
+	for i, s := range e.Seats {
+		seats[i] = contracts.Seat{Label: s.Label, Price: s.Price}
+	}
+	p := contracts.EventCreated{EventID: id, Name: e.Name, VenueName: e.Venue, City: e.City, Category: e.Category,
+		StartsAt: e.StartsAt.UTC(), Seats: seats, Version: version}
+	var msg contracts.Payload = p
+	if topic == "event-updated" {
+		msg = contracts.EventUpdated(p)
+	}
+	data, err := contracts.Encode(msg)
+	if err != nil {
+		return err
+	}
+	return outbox.Insert(ctx, tx, topic, strconv.FormatInt(id, 10), data)
+}
+
 // Update changes the event details, not the seats. It returns ErrNotFound for an unknown id.
 func (s *Store) Update(ctx context.Context, id int64, e domain.Event) error {
 	tx, err := s.pool.Begin(ctx)
@@ -95,7 +121,7 @@ func (s *Store) Update(ctx context.Context, id int64, e domain.Event) error {
 	}
 	defer tx.Rollback(ctx)
 
-	var venueID int64
+	var venueID, version int64
 	err = tx.QueryRow(ctx,
 		`INSERT INTO venues (name, city) VALUES ($1, $2)
 		 ON CONFLICT (name, city) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
@@ -103,14 +129,35 @@ func (s *Store) Update(ctx context.Context, id int64, e domain.Event) error {
 	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx,
-		`UPDATE events SET name = $2, venue_id = $3, category = $4, starts_at = $5, updated_at = now() WHERE id = $1`,
-		id, e.Name, venueID, e.Category, e.StartsAt)
+	err = tx.QueryRow(ctx,
+		`UPDATE events SET name = $2, venue_id = $3, category = $4, starts_at = $5, updated_at = now(), version = version + 1 WHERE id = $1 RETURNING version`,
+		id, e.Name, venueID, e.Category, e.StartsAt).Scan(&version)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+
+	rows, err := tx.Query(ctx, `SELECT label, price FROM seat_layout WHERE event_id = $1 ORDER BY id`, id)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+	defer rows.Close()
+	e.Seats = nil
+	for rows.Next() {
+		var seat domain.Seat
+		if err := rows.Scan(&seat.Label, &seat.Price); err != nil {
+			return err
+		}
+		e.Seats = append(e.Seats, seat)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	if err := enqueue(ctx, tx, "event-updated", id, version, e); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

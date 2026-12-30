@@ -45,8 +45,10 @@ Each queue has a DLQ named `<queue>-dlq`.
 `event.created` (`event.updated` has the same shape, a full snapshot):
 
 ```json
-{"event_id": 42, "name": "Rock Night", "venue_name": "City Arena", "city": "Dhaka", "category": "concert", "starts_at": "2026-03-01T19:00:00Z", "seats": [{"label": "A12", "price": 5000}]}
+{"event_id": 42, "name": "Rock Night", "venue_name": "City Arena", "city": "Dhaka", "category": "concert", "starts_at": "2026-03-01T19:00:00Z", "seats": [{"label": "A12", "price": 5000}], "version": 1}
 ```
+
+`version` starts at 1 on create and goes up by 1 on every update. Consumers ignore a message whose version is not higher than the one they hold, because standard SNS/SQS can deliver late or twice.
 
 `payment.succeeded`:
 

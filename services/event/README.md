@@ -11,7 +11,11 @@ export EVENT_DATABASE_URL=postgres://event:event@localhost:5432/ticketbooking
 go run ./services/event/cmd
 ```
 
-Migrations run at startup.
+Migrations run at startup. Also set `SNS_TOPIC_EVENT_CREATED_ARN` and `SNS_TOPIC_EVENT_UPDATED_ARN` (run `make tf-local-apply` and source `deploy/terraform/envs/local/messaging.env`), and for Floci `AWS_ENDPOINT_URL=http://localhost:4566` with the `AWS_*` keys from `.env.example`.
+
+## Messages
+
+Creating or updating an event writes `event.created` / `event.updated` to an outbox table in the same transaction. A background relay publishes them to SNS, so a crash after commit loses nothing. Messages can arrive more than once. Each carries a `version` that rises with every update.
 
 ## Create an event
 

@@ -48,6 +48,7 @@ type EventCreated struct {
 	Category  string    `json:"category"`
 	StartsAt  time.Time `json:"starts_at"`
 	Seats     []Seat    `json:"seats"`
+	Version   int64     `json:"version"`
 }
 
 // EventUpdated is a full snapshot, so consumers upsert.
@@ -181,7 +182,7 @@ func (p EventCreated) Validate() error {
 			return errRequired
 		}
 	}
-	return missing(p.EventID != 0, p.Name != "", p.VenueName != "", p.City != "", p.Category != "", !p.StartsAt.IsZero())
+	return missing(p.EventID != 0, p.Name != "", p.VenueName != "", p.City != "", p.Category != "", !p.StartsAt.IsZero(), p.Version > 0)
 }
 
 func (p EventUpdated) Validate() error { return EventCreated(p).Validate() }

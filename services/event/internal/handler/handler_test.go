@@ -12,13 +12,25 @@ import (
 	"time"
 
 	"ticketbooking/pkg/db/dbtest"
+	"ticketbooking/pkg/outbox"
 	"ticketbooking/services/event/internal/domain"
 	"ticketbooking/services/event/internal/store"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func newPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := dbtest.New(t, "event", store.Migrations())
+	if err := outbox.Migrate(context.Background(), pool); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
 
 func TestCreateEvent(t *testing.T) {
 	mux := http.NewServeMux()
-	New(store.New(dbtest.New(t, "event", store.Migrations()))).Register(mux)
+	New(store.New(newPool(t))).Register(mux)
 
 	body := `{"name":"Rock Night","venue":"City Arena","city":"Dhaka","category":"concert","starts_at":"2030-03-01T19:00:00Z","seats":[{"label":"A1","price":5000},{"label":"A2","price":5000}]}`
 	w := httptest.NewRecorder()
@@ -38,7 +50,7 @@ func TestCreateEvent(t *testing.T) {
 
 func TestGetEvent(t *testing.T) {
 	mux := http.NewServeMux()
-	New(store.New(dbtest.New(t, "event", store.Migrations()))).Register(mux)
+	New(store.New(newPool(t))).Register(mux)
 	body := `{"name":"Rock Night","venue":"City Arena","city":"Dhaka","category":"concert","starts_at":"2030-03-01T19:00:00Z","seats":[{"label":"A1","price":5000},{"label":"A2","price":6000}]}`
 	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/events", strings.NewReader(body)))
 
@@ -83,7 +95,7 @@ func TestGetEvent(t *testing.T) {
 
 func TestUpdateEvent(t *testing.T) {
 	mux := http.NewServeMux()
-	New(store.New(dbtest.New(t, "event", store.Migrations()))).Register(mux)
+	New(store.New(newPool(t))).Register(mux)
 	create := `{"name":"Rock Night","venue":"City Arena","city":"Dhaka","category":"concert","starts_at":"2030-03-01T19:00:00Z","seats":[{"label":"A1","price":5000}]}`
 	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/events", strings.NewReader(create)))
 
@@ -132,7 +144,7 @@ func TestUpdateEvent(t *testing.T) {
 }
 
 func TestListEvents(t *testing.T) {
-	st := store.New(dbtest.New(t, "event", store.Migrations()))
+	st := store.New(newPool(t))
 	mux := http.NewServeMux()
 	New(st).Register(mux)
 	for i := 1; i <= 250; i++ {

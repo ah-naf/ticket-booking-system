@@ -40,11 +40,20 @@ services:
       context: .
       dockerfile: deploy/docker/event.Dockerfile
     image: ticketbooking/event
+    env_file:
+      - path: deploy/terraform/envs/local/messaging.env
+        required: false
     environment:
       EVENT_DATABASE_URL: postgres://event:${EVENT_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_REGION: ${AWS_REGION}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
     ports: ["127.0.0.1:8081:8081"]
     depends_on:
       postgres:
+        condition: service_healthy
+      floci:
         condition: service_healthy
 
   waitingroom:
