@@ -1,6 +1,6 @@
 # Search service
 
-Owns the OpenSearch index of events. So far it creates the index on start and serves `/healthz`. Its store can upsert and delete event documents. The search endpoint, the event consumer and the container come in later tickets.
+Owns the OpenSearch index of events. It creates the index on start and serves `GET /search` and `GET /healthz`. Its store can upsert and delete event documents. The event consumer and the container come in later tickets.
 
 ## Run
 
@@ -18,6 +18,33 @@ The service exits if it cannot set up the index.
 |---|---|
 | `SEARCH_OPENSEARCH_URL` | `http://localhost:9200` |
 | `SEARCH_ADDR` | `:8084` |
+
+## Search
+
+```sh
+curl 'localhost:8084/search?q=coldpay&city=dhaka&max_price=6000'
+```
+
+```json
+{"events":[{"id":1,"name":"Coldplay Live","venue_name":"City Arena","city":"Dhaka","starts_at":"2030-03-01T19:00:00Z","min_price":5000}]}
+```
+
+No matches gives `{"events":[]}`.
+
+| Parameter | Rule |
+|---|---|
+| `q` | Matches `name` (ranked higher) and `venue_name` with typo tolerance, and the start of words in `name`. A typo inside a half-typed word is not matched. At most 100 characters. |
+| `city`, `category` | Exact value, any letter case. At most 100 characters. |
+| `from`, `to` | RFC 3339 times, both inclusive. Write `+` in an offset as `%2B`. `from` must not be after `to`. |
+| `min_price`, `max_price` | Integers from 0, both inclusive. `min_price` must not be above `max_price`. |
+| `limit` | Default 20. Values above 50 become 50. |
+| `offset` | Default 0. `offset` plus `limit` must be at most 10000. |
+
+An empty parameter counts as not given. Unknown parameters are ignored.
+
+With `q`, results are sorted by relevance, then start time. Without it, by start time.
+
+A successful response carries `Cache-Control: public, s-maxage=30`. A bad parameter returns `400` with code `invalid_param`. An OpenSearch failure returns `500` with code `internal`.
 
 ## Index
 

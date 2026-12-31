@@ -62,6 +62,22 @@ type Store struct {
 	http    *http.Client
 }
 
+type Summary struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	VenueName string    `json:"venue_name"`
+	City      string    `json:"city"`
+	StartsAt  time.Time `json:"starts_at"`
+	MinPrice  int       `json:"min_price"`
+}
+
+type Params struct {
+	Q, City, Category  string
+	From, To           time.Time
+	MinPrice, MaxPrice *int
+	Limit, Offset      int
+}
+
 type Doc struct {
 	Name      string    `json:"name"`
 	VenueName string    `json:"venue_name"`
@@ -170,4 +186,127 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return nil
 	}
 	return fmt.Errorf("delete event %d: status %d: %s", id, status, resp)
+}
+
+func (s *Store) Search(ctx context.Context, p Params) (events []Summary, err error) {
+	filter := []map[string]any{}
+
+	if p.City != "" {
+		filter = append(filter, map[string]any{
+			"term": map[string]any{
+				"city": map[string]any{
+					"value":            p.City,
+					"case_insensitive": true,
+				},
+			},
+		})
+	}
+
+	if p.Category != "" {
+		filter = append(filter, map[string]any{
+			"term": map[string]any{
+				"category": map[string]any{
+					"value":            p.Category,
+					"case_insensitive": true,
+				},
+			},
+		})
+	}
+
+	startsAt := map[string]any{}
+	if !p.From.IsZero() {
+		startsAt["gte"] = p.From.UTC().Format(time.RFC3339Nano)
+	}
+	if !p.To.IsZero() {
+		startsAt["lte"] = p.To.UTC().Format(time.RFC3339Nano)
+	}
+
+	if len(startsAt) > 0 {
+		filter = append(filter, map[string]any{
+			"range": map[string]any{
+				"starts_at": startsAt,
+			},
+		})
+	}
+
+	price := map[string]any{}
+	if p.MinPrice != nil {
+		price["gte"] = *p.MinPrice
+	}
+	if p.MaxPrice != nil {
+		price["lte"] = *p.MaxPrice
+	}
+
+	if len(price) > 0 {
+		filter = append(filter, map[string]any{
+			"range": map[string]any{
+				"min_price": price,
+			},
+		})
+	}
+
+	boolQuery := map[string]any{"filter": filter}
+	sort := []map[string]any{{"starts_at": "asc"}, {"_id": "asc"}}
+
+	if p.Q != "" {
+		boolQuery["must"] = map[string]any{
+			"bool": map[string]any{
+				"minimum_should_match": 1,
+				"should": []map[string]any{
+					{"multi_match": map[string]any{
+						"query":     p.Q,
+						"fields":    []string{"name^3", "venue_name"},
+						"fuzziness": "AUTO",
+					}},
+					{"match": map[string]any{
+						"name.edge": map[string]any{"query": p.Q},
+					}},
+				},
+			},
+		}
+		sort = append([]map[string]any{{"_score": "desc"}}, sort...)
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"query": map[string]any{"bool": boolQuery},
+		"sort":  sort,
+		"from":  p.Offset,
+		"size":  p.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	status, resp, err := s.do(ctx, http.MethodPost, "/events/_search", body)
+	if err != nil {
+		return nil, err
+	}
+
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("search: status %d: %s", status, resp)
+	}
+
+	var result struct {
+		Hits struct {
+			Hits []struct {
+				ID     string  `json:"_id"`
+				Source Summary `json:"_source"`
+			} `json:"hits"`
+		} `json:"hits"`
+	}
+	if err := json.Unmarshal(resp, &result); err != nil {
+		return nil, fmt.Errorf("search: decode: %w", err)
+	}
+
+	events = []Summary{}
+	for _, hit := range result.Hits.Hits {
+		event := hit.Source
+		event.ID, err = strconv.ParseInt(hit.ID, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("search: document id %q: %w", hit.ID, err)
+		}
+		events = append(events, event)
+	}
+
+	return events, nil
 }

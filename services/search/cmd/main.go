@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"ticketbooking/pkg/service"
+	"ticketbooking/services/search/internal/handler"
 	"ticketbooking/services/search/internal/store"
 	"time"
 )
@@ -19,12 +20,14 @@ func main() {
 	}
 
 	ctx := context.Background()
-	if err := store.New(baseURL).Setup(ctx); err != nil {
+	s := store.New(baseURL)
+	if err := s.Setup(ctx); err != nil {
 		log.Fatal(err)
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", service.Healthz)
+	handler.New(s).Register(mux)
 	if err := service.Run(ctx, addr, mux, 10*time.Second); err != nil {
 		log.Fatal(err)
 	}
