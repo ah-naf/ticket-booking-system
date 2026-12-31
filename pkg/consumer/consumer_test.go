@@ -236,3 +236,45 @@ func TestWorkerPoolIsBounded(t *testing.T) {
 		t.Fatalf("peak concurrency %d, want 2", peak.Load())
 	}
 }
+
+// startWithoutDB runs a database-free consumer on a fresh queue until the test ends.
+func startWithoutDB(t *testing.T, h MessageHandler) env {
+	t.Helper()
+	f := awstest.New(t)
+	q, dlq := f.QueueWithDLQ(t, "search-index-q")
+	e := env{f: f, queue: q, dlq: dlq}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { NewWithoutDB(f.SQS, q, h).Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return e
+}
+
+func TestWithoutDBDeletesAfterSuccessAndRetriesAfterError(t *testing.T) {
+	var calls atomic.Int32
+	e := startWithoutDB(t, func(context.Context, contracts.Envelope) error {
+		if calls.Add(1) == 1 {
+			return errors.New("boom")
+		}
+		return nil
+	})
+	e.sendEnvelope(t)
+	eventually(t, "message deleted", 30*time.Second, func() bool { return calls.Load() == 2 && e.f.Depth(t, e.queue) == 0 })
+	if e.f.Depth(t, e.dlq) != 0 {
+		t.Fatal("a message that succeeded on retry is in the DLQ")
+	}
+}
+
+func TestWithoutDBPoisonMessagesLandInDLQ(t *testing.T) {
+	var calls atomic.Int32
+	e := startWithoutDB(t, func(context.Context, contracts.Envelope) error {
+		calls.Add(1)
+		return errors.New("always fails")
+	})
+	e.sendEnvelope(t)
+	e.send(t, "not json")
+	eventually(t, "both in DLQ", 60*time.Second, func() bool { return e.f.Depth(t, e.dlq) == 2 })
+	if calls.Load() != 5 {
+		t.Fatalf("handler ran %d times, want 5", calls.Load())
+	}
+}

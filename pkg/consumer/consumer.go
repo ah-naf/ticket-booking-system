@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"ticketbooking/pkg/contracts"
@@ -21,13 +22,13 @@ CREATE TABLE IF NOT EXISTS processed_messages (
 );`
 
 type Handler func(ctx context.Context, tx pgx.Tx, env contracts.Envelope) error
+type MessageHandler func(ctx context.Context, env contracts.Envelope) error
 
 type Consumer struct {
 	Workers  int
-	pool     *pgxpool.Pool
 	queueURL string
 	q        *sqs.Client
-	handler  Handler
+	handle   MessageHandler
 }
 
 // Migrate creates processed_messages in the pool's schema. Safe to run on every start.
@@ -37,8 +38,37 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 func New(c *sqs.Client, pool *pgxpool.Pool, queueURL string, h Handler) *Consumer {
+	fn := func(ctx context.Context, env contracts.Envelope) error {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin: %w", err)
+		}
+		defer tx.Rollback(ctx)
+
+		tag, err := tx.Exec(ctx, `INSERT INTO processed_messages (message_id) VALUES ($1) ON CONFLICT DO NOTHING`, env.MessageID)
+		if err != nil {
+			return fmt.Errorf("dedupe: %w", err)
+		}
+
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+
+		if err = h(ctx, tx, env); err != nil {
+			return err
+		}
+
+		return tx.Commit(ctx)
+	}
+	return NewWithoutDB(c, queueURL, fn)
+}
+
+func NewWithoutDB(c *sqs.Client, queueURL string, h MessageHandler) *Consumer {
 	return &Consumer{
-		q: c, handler: h, queueURL: queueURL, pool: pool, Workers: 10,
+		q:        c,
+		queueURL: queueURL,
+		Workers:  10,
+		handle:   h,
 	}
 }
 
@@ -94,28 +124,9 @@ func (c *Consumer) processMessage(ctx context.Context, msg types.Message) {
 		return
 	}
 
-	tx, err := c.pool.Begin(ctx)
-	if err != nil {
-		slog.Error("consumer begin", "err", err)
+	if err := c.handle(ctx, env); err != nil {
+		slog.ErrorContext(ctx, "consumer handler", "err", err, "message_id", env.MessageID)
 		return
-	}
-	defer tx.Rollback(ctx)
-
-	tag, err := tx.Exec(ctx, `INSERT INTO processed_messages (message_id) VALUES ($1) ON CONFLICT DO NOTHING`, env.MessageID)
-	if err != nil {
-		slog.Error("consumer dedupe", "err", err)
-		return
-	}
-
-	if tag.RowsAffected() == 1 {
-		if err := c.handler(ctx, tx, env); err != nil {
-			slog.Error("consumer handler", "err", err, "message_id", env.MessageID)
-			return
-		}
-		if err := tx.Commit(ctx); err != nil {
-			slog.Error("consumer commit", "err", err)
-			return
-		}
 	}
 
 	if _, err := c.q.DeleteMessage(ctx, &sqs.DeleteMessageInput{
