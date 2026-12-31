@@ -89,7 +89,7 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 | # | Ticket | Blocked by |
 |---|---|---|
 | 24 | [Compose: OpenSearch container](24-compose-opensearch-container.md) | 02 |
-| 25 | [Search: index mapping, upsert and delete](25-search-index-mapping-upsert-and-delete.md) | 03, 24 |
+| 25 | [Search: index mapping, upsert and delete](../done/25-search-index-mapping-upsert-and-delete.md) | 03, 24 |
 | 26 | [Search: search endpoint](26-search-search-endpoint.md) | 25 |
 | 27 | [Search: index events from `event.created` and `event.updated`](27-search-index-events-from-event-created-and-event-updated.md) | 22, 23, 25 |
 | 28 | [Search: reindex command with alias swap](28-search-reindex-command-with-alias-swap.md) | 10, 26 |
