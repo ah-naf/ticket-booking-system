@@ -138,7 +138,7 @@ func (s *Store) Upsert(ctx context.Context, id, version int64, d Doc) (applied b
 		return false, err
 	}
 
-	path := "/events/_doc/"+strconv.FormatInt(id, 10)+"?version_type=external&version="+strconv.FormatInt(version, 10)
+	path := "/events/_doc/" + strconv.FormatInt(id, 10) + "?version_type=external&version=" + strconv.FormatInt(version, 10)
 	status, resp, err := s.do(ctx, http.MethodPut, path, body)
 	if err != nil {
 		return false, err
@@ -151,7 +151,7 @@ func (s *Store) Upsert(ctx context.Context, id, version int64, d Doc) (applied b
 	if status == http.StatusConflict {
 		return false, nil
 	}
-	
+
 	return false, fmt.Errorf("upsert event %d: status %d: %s", id, status, resp)
 }
 
@@ -160,7 +160,7 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 		return errors.New("event id must be positive")
 	}
 
-	path := "/events/_doc/"+strconv.FormatInt(id, 10)
+	path := "/events/_doc/" + strconv.FormatInt(id, 10)
 	status, resp, err := s.do(ctx, http.MethodDelete, path, nil)
 	if err != nil {
 		return err
