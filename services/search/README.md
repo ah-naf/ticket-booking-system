@@ -1,16 +1,23 @@
 # Search service
 
-Owns the OpenSearch index of events. It creates the index on start and serves `GET /search` and `GET /healthz`. Its store can upsert and delete event documents. The event consumer and the container come in later tickets.
+Owns the OpenSearch index of events. It creates the index on start, keeps it up to date from the `search-index-q` queue, and serves `GET /search` and `GET /healthz`. The container comes in a later ticket.
 
 ## Run
 
+From the repository root:
+
 ```sh
-docker compose up -d --wait opensearch
-go run ./services/search/cmd
+docker compose up -d --wait
+make tf-local-apply
+set -a; . ./.env; . deploy/terraform/envs/local/messaging.env; set +a
+AWS_ENDPOINT_URL=http://localhost:4566 go run ./services/search/cmd
+```
+
+```sh
 curl localhost:8084/healthz
 ```
 
-The service exits if it cannot set up the index.
+The service exits if the queue URL is missing or it cannot set up the index.
 
 ## Configuration
 
@@ -18,6 +25,9 @@ The service exits if it cannot set up the index.
 |---|---|
 | `SEARCH_OPENSEARCH_URL` | `http://localhost:9200` |
 | `SEARCH_ADDR` | `:8084` |
+| `SQS_SEARCH_INDEX_Q_URL` | required, written to `messaging.env` by `make tf-local-apply` |
+
+The AWS SDK also reads `AWS_REGION`, the `AWS_*` keys and, for Floci, `AWS_ENDPOINT_URL`.
 
 ## Search
 
@@ -61,6 +71,14 @@ The index is `events_v1`, reached only through the alias `events`. Setup checks 
 
 The event id is the document `_id`.
 
+## Messages
+
+The service reads `event.created` and `event.updated` from `search-index-q`. Each message holds the whole event, so it replaces the document. `min_price` is the lowest seat price.
+
+A message is deleted once it is indexed, or skipped because the index already holds the same or a newer version. There is no `processed_messages` table: versioning makes repeats harmless.
+
+A message that fails stays in the queue. After 5 receives it moves to `search-index-q-dlq`, and other messages continue. A long OpenSearch outage (about 5 minutes with the 60 second visibility timeout) therefore sends good messages there too. Once OpenSearch is back, redrive the dead-letter queue to `search-index-q`.
+
 ## Versioning
 
 Upserts use OpenSearch external versioning with the event's version. A write with the same or a lower version is skipped without an error, so duplicate and out-of-order messages are harmless. Delete ignores versions, so a late update could bring a deleted event back. Nothing deletes events today.
@@ -71,4 +89,4 @@ The store makes only a few kinds of request, so the official OpenSearch client w
 
 ## Test
 
-`go test ./services/search/...` needs Docker for the OpenSearch container.
+`go test ./services/search/...` needs Docker for the OpenSearch and Floci containers.
