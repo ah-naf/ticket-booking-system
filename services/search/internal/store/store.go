@@ -37,7 +37,6 @@ const indexBody = `
       }
     }
   },
-  "aliases": { "events": {} },
   "mappings": {
     "properties": {
       "name": { "type": "text", "fields": {
@@ -60,6 +59,11 @@ const indexBody = `
 type Store struct {
 	baseURL string
 	http    *http.Client
+}
+
+type Item struct {
+	ID int64
+	Doc
 }
 
 type Summary struct {
@@ -121,6 +125,24 @@ func (s *Store) do(ctx context.Context, method, path string, body []byte) (statu
 	return resp.StatusCode, response, nil
 }
 
+func (s *Store) CreateIndex(ctx context.Context, name string) error {
+	path := "/" + name
+	status, resp, err := s.do(ctx, http.MethodPut, path, []byte(indexBody))
+	if err != nil {
+		return err
+	}
+
+	if status == http.StatusOK {
+		return nil
+	}
+
+	if bytes.Contains(resp, []byte("resource_already_exists_exception")) {
+		return nil
+	}
+
+	return fmt.Errorf("create %s: status %d: %s", name, status, resp)
+}
+
 func (s *Store) Setup(ctx context.Context) error {
 	status, _, err := s.do(ctx, http.MethodHead, "/_alias/events", nil)
 	if err != nil {
@@ -131,17 +153,19 @@ func (s *Store) Setup(ctx context.Context) error {
 		return nil
 	}
 
-	status, resp, err := s.do(ctx, http.MethodPut, "/events_v1", []byte(indexBody))
+	if err := s.CreateIndex(ctx, "events_v1"); err != nil {
+		return err
+	}
+
+	status, resp, err := s.do(ctx, http.MethodPut, "/events_v1/_alias/events", nil)
 	if err != nil {
 		return err
 	}
-	if status == http.StatusOK {
-		return nil
+
+	if status != http.StatusOK {
+		return fmt.Errorf("add alias events: status %d: %s", status, resp)
 	}
-	if bytes.Contains(resp, []byte("resource_already_exists_exception")) {
-		return nil
-	}
-	return fmt.Errorf("create events_v1: status %d: %s", status, resp)
+	return nil
 }
 
 func (s *Store) Upsert(ctx context.Context, id, version int64, d Doc) (applied bool, err error) {
@@ -309,4 +333,135 @@ func (s *Store) Search(ctx context.Context, p Params) (events []Summary, err err
 	}
 
 	return events, nil
+}
+
+func (s *Store) AliasIndex(ctx context.Context) (string, error) {
+	status, resp, err := s.do(ctx, http.MethodGet, "/_alias/events", nil)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("alias events: status %d: %s", status, resp)
+	}
+
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(resp, &m); err != nil {
+		return "", fmt.Errorf("alias events: decode: %w", err)
+	}
+	if len(m) != 1 {
+		return "", fmt.Errorf("alias events: want 1 index, got %d", len(m))
+	}
+	for name := range m {
+		return name, nil
+	}
+	return "", nil
+}
+
+func (s *Store) DeleteIndex(ctx context.Context, name string) error {
+	if name == "" || name == "events" {
+		return errors.New("not a valid index name")
+	}
+	path := "/" + name
+	status, resp, err := s.do(ctx, http.MethodDelete, path, nil)
+	if err != nil {
+		return err
+	}
+
+	if status == http.StatusOK || status == http.StatusNotFound {
+		return nil
+	}
+
+	return fmt.Errorf("delete index %s: status %d: %s", name, status, resp)
+}
+
+func (s *Store) BulkIndex(ctx context.Context, index string, items []Item) (failed int, err error) {
+	if index == "" || index == "events" {
+		return 0, errors.New("not a valid index name")
+	}
+	if len(items) == 0 {
+		return 0, nil
+	}
+
+	var body bytes.Buffer
+	for _, it := range items {
+		action, err := json.Marshal(map[string]any{"index": map[string]any{
+			"_index": index,
+			"_id":    strconv.FormatInt(it.ID, 10),
+		}})
+		if err != nil {
+			return 0, err
+		}
+		source, err := json.Marshal(it.Doc)
+		if err != nil {
+			return 0, err
+		}
+		body.Write(action)
+		body.WriteByte('\n')
+		body.Write(source)
+		body.WriteByte('\n')
+	}
+
+	status, resp, err := s.do(ctx, http.MethodPost, "/_bulk?filter_path=errors,items.*.error", body.Bytes())
+	if err != nil {
+		return 0, err
+	}
+	if status != http.StatusOK {
+		return 0, fmt.Errorf("bulk %s: status %d: %s", index, status, resp)
+	}
+
+	var r struct {
+		Items []map[string]struct {
+			Error json.RawMessage `json:"error"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(resp, &r); err != nil {
+		return 0, fmt.Errorf("bulk %s: decode: %w", index, err)
+	}
+	for _, item := range r.Items {
+		for _, result := range item {
+			if len(result.Error) > 0 {
+				failed++
+			}
+		}
+	}
+	return failed, nil
+}
+
+func (s *Store) Refresh(ctx context.Context, name string) error {
+	if name == "" {
+		return errors.New("not a valid index name")
+	}
+
+	status, resp, err := s.do(ctx, http.MethodPost, "/"+name+"/_refresh", nil)
+	if err != nil {
+		return err
+	}
+
+	if status == http.StatusOK {
+		return nil
+	}
+	return fmt.Errorf("refresh %s: status %d: %s", name, status, resp)
+}
+
+func (s *Store) SwapAlias(ctx context.Context, from, to string) error {
+	if from == "" || to == "" || from == to {
+		return errors.New("swap alias needs two different index names")
+	}
+
+	body, err := json.Marshal(map[string]any{"actions": []map[string]any{
+		{"remove": map[string]any{"index": from, "alias": "events"}},
+		{"add": map[string]any{"index": to, "alias": "events"}},
+	}})
+	if err != nil {
+		return err
+	}
+
+	status, resp, err := s.do(ctx, http.MethodPost, "/_aliases", body)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("swap alias %s to %s: status %d: %s", from, to, status, resp)
+	}
+	return nil
 }

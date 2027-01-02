@@ -71,6 +71,24 @@ The index is `events_v1`, reached only through the alias `events`. Setup checks 
 
 The event id is the document `_id`.
 
+## Reindex
+
+```sh
+make reindex
+```
+
+Rebuilds the whole index from the Event Service `GET /internal/events` list, with no search downtime. It builds `events_vN+1` next to the live `events_vN`, moves the `events` alias to it in one step, waits for the grace period, then deletes `events_vN`. Run the service once first, because the command needs an existing `events` alias.
+
+| Variable | Default |
+|---|---|
+| `SEARCH_OPENSEARCH_URL` | `http://localhost:9200` |
+| `SEARCH_EVENT_URL` | `http://localhost:8081` |
+| `SEARCH_REINDEX_GRACE` | `5m`, a Go duration such as `30s` |
+
+It prints `events read=N indexed=N errors=N` and exits with 1 on failure. A failure before the swap, including any rejected document, deletes the half-built index and leaves the old index and alias untouched. Press Ctrl-C during the grace wait and the old index stays behind. Delete it by hand with `DELETE /events_vN`.
+
+Two gaps. An event created or updated while the reindex runs lands only in the old index, so run it in a quiet period or run it again. New documents start at version 1, because the list has no version, so a redelivered old `event.updated` message can overwrite a newer document.
+
 ## Messages
 
 The service reads `event.created` and `event.updated` from `search-index-q`. Each message holds the whole event, so it replaces the document. `min_price` is the lowest seat price.

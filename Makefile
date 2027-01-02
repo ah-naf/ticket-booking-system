@@ -1,4 +1,4 @@
-.PHONY: build test lint up down reset smoke-tf image-event image-waitingroom tf-test tf-local-apply tf-local-destroy tf-local-verify
+.PHONY: build test lint up down reset smoke-tf reindex image-event image-waitingroom tf-test tf-local-apply tf-local-destroy tf-local-verify
 
 build:
 	go build ./...
@@ -21,6 +21,9 @@ reset:
 
 smoke-tf:
 	deploy/terraform/smoke/run.sh
+
+reindex:
+	go run ./services/search/cmd/reindex
 
 image-event:
 	docker build -f deploy/docker/event.Dockerfile -t ticketbooking/event .
