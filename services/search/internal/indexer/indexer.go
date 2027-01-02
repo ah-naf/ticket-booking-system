@@ -3,6 +3,7 @@ package indexer
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"ticketbooking/pkg/consumer"
@@ -12,20 +13,15 @@ import (
 
 func Handler(s *store.Store) consumer.MessageHandler {
 	return func(ctx context.Context, env contracts.Envelope) error {
-		var e contracts.EventCreated
-		switch env.Type {
-		case contracts.TypeEventCreated:
-			if err := env.Decode(&e); err != nil {
-				return err
-			}
-		case contracts.TypeEventUpdated:
-			var u contracts.EventUpdated
-			if err := env.Decode(&u); err != nil {
-				return err
-			}
-			e = contracts.EventCreated(u)
-		default:
+		if env.Type != contracts.TypeEventCreated && env.Type != contracts.TypeEventUpdated {
 			return fmt.Errorf("unexpected message type %q", env.Type)
+		}
+		var e contracts.EventCreated
+		if err := json.Unmarshal(env.Payload, &e); err != nil {
+			return err
+		}
+		if err := e.Validate(); err != nil {
+			return err
 		}
 
 		cheapest := slices.MinFunc(e.Seats, func(a, b contracts.Seat) int {
