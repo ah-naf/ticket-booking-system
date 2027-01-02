@@ -1,4 +1,4 @@
-.PHONY: build test lint up down reset smoke-tf reindex image-event image-search image-waitingroom tf-test tf-local-apply tf-local-destroy tf-local-verify
+.PHONY: build test lint up down reset smoke-tf reindex image-event image-search image-notification image-waitingroom tf-test tf-local-apply tf-local-destroy tf-local-verify
 
 build:
 	go build ./...
@@ -30,6 +30,9 @@ image-event:
 
 image-search:
 	docker build -f deploy/docker/search.Dockerfile -t ticketbooking/search .
+
+image-notification:
+	docker build -f deploy/docker/notification.Dockerfile -t ticketbooking/notification .
 
 image-waitingroom:
 	docker build -f deploy/docker/waitingroom.Dockerfile -t ticketbooking/waitingroom .

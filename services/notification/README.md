@@ -1,6 +1,10 @@
 # Notification service
 
-Keeps each user's contact details in Postgres schema `notification`, so sending a message never calls the identity provider. Listens on `NOTIFICATION_ADDR` (default `:8085`) for `GET /healthz` only. It sends an email when a booking is confirmed or cancelled and when a payment fails. The container comes in ticket 33.
+Keeps each user's contact details in Postgres schema `notification`, so sending a message never calls the identity provider. Listens on `NOTIFICATION_ADDR` (default `:8085`) for `GET /healthz` only. It sends an email when a booking is confirmed or cancelled and when a payment fails.
+
+## Container
+
+`make image-notification` builds the image. `make up` starts it on `127.0.0.1:8085` after Postgres and Floci are healthy. Run `make tf-local-apply` first, because the service exits without `SQS_NOTIFICATION_Q_URL`. Compose sets the sender to `tickets@example.com` unless `NOTIFICATION_FROM_EMAIL` is set in `.env`. Verify that address in Floci with the `curl` under Run, or every send fails with `MessageRejected` and is retried. `make up` does not rebuild an existing image, so run `make image-notification` after changing the code. Stop any local `go run` of this service first, because it uses the same port.
 
 ## Run
 

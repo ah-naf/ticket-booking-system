@@ -94,6 +94,29 @@ services:
       floci:
         condition: service_healthy
 
+  notification:
+    build:
+      context: .
+      dockerfile: deploy/docker/notification.Dockerfile
+    image: ticketbooking/notification
+    env_file:
+      - path: deploy/terraform/envs/local/messaging.env
+        required: false
+    environment:
+      NOTIFICATION_DATABASE_URL: postgres://notification:${NOTIFICATION_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      NOTIFICATION_FROM_EMAIL: ${NOTIFICATION_FROM_EMAIL:-tickets@example.com}
+      NOTIFICATION_WEB_URL: ${NOTIFICATION_WEB_URL:-http://localhost:8080}
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_REGION: ${AWS_REGION}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    ports: ["127.0.0.1:8085:8085"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+
   waitingroom:
     build:
       context: .
