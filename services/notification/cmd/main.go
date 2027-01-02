@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ func main() {
 	addr := env.Str("NOTIFICATION_ADDR", ":8085")
 	queueURL := env.Required("SQS_NOTIFICATION_Q_URL")
 	from := env.Required("NOTIFICATION_FROM_EMAIL")
+	webURL := strings.TrimRight(env.Str("NOTIFICATION_WEB_URL", "http://localhost:8080"), "/")
 	if err := env.Err(); err != nil {
 		log.Fatal(err)
 	}
@@ -49,7 +51,7 @@ func main() {
 
 	done := make(chan struct{})
 	go func() {
-		h := handler.New(store.New(pool), mail.New(ses.NewFromConfig(awsCfg), from))
+		h := handler.New(store.New(pool), mail.New(ses.NewFromConfig(awsCfg), from), webURL)
 		consumer.NewWithoutDB(sqs.NewFromConfig(awsCfg), queueURL, h.Handle).Run(ctx)
 		close(done)
 	}()

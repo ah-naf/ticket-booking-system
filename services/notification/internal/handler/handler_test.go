@@ -18,7 +18,10 @@ import (
 	"ticketbooking/services/notification/internal/store"
 )
 
-const from = "tickets@example.com"
+const (
+	from   = "tickets@example.com"
+	webURL = "http://shop.test"
+)
 
 type env struct {
 	f    *awstest.Floci
@@ -31,7 +34,7 @@ func setup(t *testing.T) env {
 	f := awstest.New(t)
 	f.VerifyEmail(t, from)
 	pool := dbtest.New(t, "notification", store.Migrations())
-	return env{f, pool, New(store.New(pool), mail.New(f.SES, from))}
+	return env{f, pool, New(store.New(pool), mail.New(f.SES, from), webURL)}
 }
 
 func (e env) addContact(t *testing.T, userID, email string) {
@@ -44,6 +47,49 @@ func (e env) addContact(t *testing.T, userID, email string) {
 func confirmed(bookingID int64) contracts.BookingConfirmed {
 	return contracts.BookingConfirmed{BookingID: bookingID, UserID: "u1", EventID: 7, EventName: "Rock <Night> & Co",
 		StartsAt: time.Date(2030, 3, 1, 19, 0, 0, 0, time.UTC), Seats: []string{"A1", "A2"}}
+}
+
+func cancelled(bookingID int64) contracts.BookingCancelled {
+	return contracts.BookingCancelled{BookingID: bookingID, UserID: "u1", EventID: 7, EventName: "Rock <Night> & Co",
+		Seats: []string{"A1", "A2"}, Reason: "payment_failed"}
+}
+
+func paymentFailed(bookingID int64) contracts.PaymentFailed {
+	return contracts.PaymentFailed{PaymentID: 5, BookingID: bookingID, UserID: "u1", Reason: "card declined"}
+}
+
+// emailCases are the message types that send an email, each with what its email must contain.
+var emailCases = []struct {
+	name    string
+	payload func(bookingID int64) contracts.Payload
+	subject string
+	text    []string
+	htmlHas []string
+	htmlNot []string
+}{
+	{
+		name:    "booking.confirmed",
+		payload: func(id int64) contracts.Payload { return confirmed(id) },
+		subject: "Your tickets for Rock <Night> & Co",
+		text:    []string{"Rock <Night> & Co", "Fri 1 Mar 2030, 19:00 UTC", "A1, A2", "42"},
+		htmlHas: []string{"Rock &lt;Night&gt; &amp; Co"},
+		htmlNot: []string{"<Night>"},
+	},
+	{
+		name:    "booking.cancelled",
+		payload: func(id int64) contracts.Payload { return cancelled(id) },
+		subject: "Your booking for Rock <Night> & Co was cancelled",
+		text:    []string{"Rock <Night> & Co", "A1, A2", "42", "payment failed"},
+		htmlHas: []string{"Rock &lt;Night&gt; &amp; Co"},
+		htmlNot: []string{"<Night>"},
+	},
+	{
+		name:    "payment.failed",
+		payload: func(id int64) contracts.Payload { return paymentFailed(id) },
+		subject: "Your payment failed",
+		text:    []string{"card declined", "42", webURL + "/bookings/42"},
+		htmlHas: []string{`href="` + webURL + `/bookings/42"`, "card declined"},
+	},
 }
 
 func encode(t *testing.T, p contracts.Payload) []byte {
@@ -88,50 +134,83 @@ func (e env) notifications(t *testing.T) []row {
 	return out
 }
 
-func TestBookingConfirmedSendsTicketEmail(t *testing.T) {
-	e := setup(t)
-	e.addContact(t, "u1", "ada@example.com")
+func TestEachTypeSendsItsEmail(t *testing.T) {
+	for _, c := range emailCases {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			e.addContact(t, "u1", "ada@example.com")
 
-	if err := e.h.Handle(context.Background(), message(t, confirmed(42))); err != nil {
-		t.Fatal(err)
-	}
+			if err := e.h.Handle(context.Background(), message(t, c.payload(42))); err != nil {
+				t.Fatal(err)
+			}
 
-	mails := e.f.SentEmails(t)
-	if len(mails) != 1 {
-		t.Fatalf("emails = %+v", mails)
-	}
-	m := mails[0]
-	if m.From != from || len(m.To) != 1 || m.To[0] != "ada@example.com" || m.Subject != "Your tickets for Rock <Night> & Co" {
-		t.Fatalf("email = %+v", m)
-	}
-	for _, want := range []string{"Rock <Night> & Co", "Fri 1 Mar 2030, 19:00 UTC", "A1, A2", "42"} {
-		if !strings.Contains(m.Text, want) {
-			t.Errorf("text part lacks %q: %s", want, m.Text)
-		}
-	}
-	if !strings.Contains(m.HTML, "Rock &lt;Night&gt; &amp; Co") || strings.Contains(m.HTML, "<Night>") {
-		t.Errorf("html part does not escape the event name: %s", m.HTML)
-	}
-	if got := e.notifications(t); len(got) != 1 || got[0] != (row{Status: "sent", Attempts: 1}) {
-		t.Fatalf("notifications = %+v", got)
+			mails := e.f.SentEmails(t)
+			if len(mails) != 1 {
+				t.Fatalf("emails = %+v", mails)
+			}
+			m := mails[0]
+			if m.From != from || len(m.To) != 1 || m.To[0] != "ada@example.com" || m.Subject != c.subject {
+				t.Fatalf("email = %+v", m)
+			}
+			for _, want := range c.text {
+				if !strings.Contains(m.Text, want) {
+					t.Errorf("text part lacks %q: %s", want, m.Text)
+				}
+			}
+			for _, want := range c.htmlHas {
+				if !strings.Contains(m.HTML, want) {
+					t.Errorf("html part lacks %q: %s", want, m.HTML)
+				}
+			}
+			for _, bad := range c.htmlNot {
+				if strings.Contains(m.HTML, bad) {
+					t.Errorf("html part has unescaped %q: %s", bad, m.HTML)
+				}
+			}
+			if got := e.notifications(t); len(got) != 1 || got[0] != (row{Status: "sent", Attempts: 1}) {
+				t.Fatalf("notifications = %+v", got)
+			}
+		})
 	}
 }
 
-func TestDuplicateBookingConfirmedSendsOneEmail(t *testing.T) {
+func TestDuplicateMessagesSendOneEmail(t *testing.T) {
+	for _, c := range emailCases {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			e.addContact(t, "u1", "ada@example.com")
+			first := message(t, c.payload(42))
+
+			for _, m := range []contracts.Envelope{first, first, message(t, c.payload(42))} {
+				if err := e.h.Handle(context.Background(), m); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if n := len(e.f.SentEmails(t)); n != 1 {
+				t.Fatalf("emails sent = %d, want 1", n)
+			}
+			if got := e.notifications(t); len(got) != 1 || got[0].Attempts != 1 {
+				t.Fatalf("notifications = %+v", got)
+			}
+		})
+	}
+}
+
+func TestDifferentTypesForOneBookingEachSend(t *testing.T) {
 	e := setup(t)
 	e.addContact(t, "u1", "ada@example.com")
-	first := message(t, confirmed(42))
 
-	for _, m := range []contracts.Envelope{first, first, message(t, confirmed(42))} {
-		if err := e.h.Handle(context.Background(), m); err != nil {
+	for _, c := range emailCases {
+		if err := e.h.Handle(context.Background(), message(t, c.payload(42))); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if n := len(e.f.SentEmails(t)); n != 1 {
-		t.Fatalf("emails sent = %d, want 1", n)
+	if n := len(e.f.SentEmails(t)); n != len(emailCases) {
+		t.Fatalf("emails sent = %d, want %d", n, len(emailCases))
 	}
-	if got := e.notifications(t); len(got) != 1 || got[0].Attempts != 1 {
+	if got := e.notifications(t); len(got) != len(emailCases) {
 		t.Fatalf("notifications = %+v", got)
 	}
 }
@@ -156,42 +235,50 @@ func TestConcurrentDuplicatesSendOneEmail(t *testing.T) {
 }
 
 func TestMissingContactFailsWithoutSending(t *testing.T) {
-	e := setup(t)
+	for _, c := range emailCases {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
 
-	if err := e.h.Handle(context.Background(), message(t, confirmed(42))); err == nil {
-		t.Fatal("want an error so the queue retries")
-	}
-	if n := len(e.f.SentEmails(t)); n != 0 {
-		t.Fatalf("emails sent = %d, want 0", n)
-	}
-	if got := e.notifications(t); len(got) != 0 {
-		t.Fatalf("notifications = %+v, want none", got)
+			if err := e.h.Handle(context.Background(), message(t, c.payload(42))); err == nil {
+				t.Fatal("want an error so the queue retries")
+			}
+			if n := len(e.f.SentEmails(t)); n != 0 {
+				t.Fatalf("emails sent = %d, want 0", n)
+			}
+			if got := e.notifications(t); len(got) != 0 {
+				t.Fatalf("notifications = %+v, want none", got)
+			}
+		})
 	}
 }
 
 func TestProviderErrorMarksFailedAndRetrySucceeds(t *testing.T) {
-	e := setup(t)
-	e.addContact(t, "u1", "ada@example.com")
-	broken := New(store.New(e.pool), mail.New(e.f.SES, "unverified@example.com"))
-	m := message(t, confirmed(42))
+	for _, c := range emailCases {
+		t.Run(c.name, func(t *testing.T) {
+			e := setup(t)
+			e.addContact(t, "u1", "ada@example.com")
+			broken := New(store.New(e.pool), mail.New(e.f.SES, "unverified@example.com"), webURL)
+			m := message(t, c.payload(42))
 
-	if err := broken.Handle(context.Background(), m); err == nil {
-		t.Fatal("want the provider error returned so the queue retries")
-	}
-	got := e.notifications(t)
-	if len(got) != 1 || got[0].Status != "failed" || got[0].Attempts != 1 || got[0].LastErr == "" {
-		t.Fatalf("notifications = %+v", got)
-	}
+			if err := broken.Handle(context.Background(), m); err == nil {
+				t.Fatal("want the provider error returned so the queue retries")
+			}
+			got := e.notifications(t)
+			if len(got) != 1 || got[0].Status != "failed" || got[0].Attempts != 1 || got[0].LastErr == "" {
+				t.Fatalf("notifications = %+v", got)
+			}
 
-	if err := e.h.Handle(context.Background(), m); err != nil {
-		t.Fatal(err)
-	}
-	got = e.notifications(t)
-	if len(got) != 1 || got[0] != (row{Status: "sent", Attempts: 2}) {
-		t.Fatalf("notifications after retry = %+v", got)
-	}
-	if n := len(e.f.SentEmails(t)); n != 1 {
-		t.Fatalf("emails sent = %d, want 1", n)
+			if err := e.h.Handle(context.Background(), m); err != nil {
+				t.Fatal(err)
+			}
+			got = e.notifications(t)
+			if len(got) != 1 || got[0] != (row{Status: "sent", Attempts: 2}) {
+				t.Fatalf("notifications after retry = %+v", got)
+			}
+			if n := len(e.f.SentEmails(t)); n != 1 {
+				t.Fatalf("emails sent = %d, want 1", n)
+			}
+		})
 	}
 }
 
