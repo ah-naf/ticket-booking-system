@@ -93,7 +93,7 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 | 26 | [Search: search endpoint](../done/26-search-search-endpoint.md) | 25 |
 | 27 | [Search: index events from `event.created` and `event.updated`](../done/27-search-index-events-from-event-created-and-event-updated.md) | 22, 23, 25 |
 | 28 | [Search: reindex command with alias swap](../done/28-search-reindex-command-with-alias-swap.md) | 10, 26 |
-| 29 | [Search: Dockerfile and compose entry](29-search-dockerfile-and-compose-entry.md) | 26 |
+| 29 | [Search: Dockerfile and compose entry](../done/29-search-dockerfile-and-compose-entry.md) | 26 |
 
 ### Notification Service
 

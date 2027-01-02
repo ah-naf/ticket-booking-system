@@ -1,6 +1,10 @@
 # Search service
 
-Owns the OpenSearch index of events. It creates the index on start, keeps it up to date from the `search-index-q` queue, and serves `GET /search` and `GET /healthz`. The container comes in a later ticket.
+Owns the OpenSearch index of events. It creates the index on start, keeps it up to date from the `search-index-q` queue, and serves `GET /search` and `GET /healthz`.
+
+## Container
+
+`make image-search` builds the image. `make up` starts it on `127.0.0.1:8084` after OpenSearch and Floci are healthy, and the gateway routes `/search` to it. Run `make tf-local-apply` first, because the service exits without `SQS_SEARCH_INDEX_Q_URL`. `make up` does not rebuild an existing image, so run `make image-search` after changing the code. Stop any local `go run` of this service first, because it uses the same port.
 
 ## Run
 

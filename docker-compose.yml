@@ -73,6 +73,27 @@ services:
       floci:
         condition: service_healthy
 
+  search:
+    build:
+      context: .
+      dockerfile: deploy/docker/search.Dockerfile
+    image: ticketbooking/search
+    env_file:
+      - path: deploy/terraform/envs/local/messaging.env
+        required: false
+    environment:
+      SEARCH_OPENSEARCH_URL: http://opensearch:9200
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_REGION: ${AWS_REGION}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    ports: ["127.0.0.1:8084:8084"]
+    depends_on:
+      opensearch:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+
   waitingroom:
     build:
       context: .
@@ -93,10 +114,13 @@ services:
     image: ticketbooking/gateway
     environment:
       EVENT_ADDRS: event:8081
+      SEARCH_ADDRS: search:8084
       WAITINGROOM_ADDRS: waitingroom:8086
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
       event:
+        condition: service_started
+      search:
         condition: service_started
       waitingroom:
         condition: service_started
