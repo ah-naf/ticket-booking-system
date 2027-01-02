@@ -9,11 +9,14 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"ticketbooking/pkg/consumer"
 	"ticketbooking/pkg/db"
 	"ticketbooking/pkg/service"
+	"ticketbooking/services/notification/internal/handler"
+	"ticketbooking/services/notification/internal/mail"
 	"ticketbooking/services/notification/internal/store"
 )
 
@@ -22,6 +25,7 @@ func main() {
 	dbURL := env.Required("NOTIFICATION_DATABASE_URL")
 	addr := env.Str("NOTIFICATION_ADDR", ":8085")
 	queueURL := env.Required("SQS_NOTIFICATION_Q_URL")
+	from := env.Required("NOTIFICATION_FROM_EMAIL")
 	if err := env.Err(); err != nil {
 		log.Fatal(err)
 	}
@@ -37,9 +41,6 @@ func main() {
 	if err := db.Migrate(ctx, pool, store.Migrations()); err != nil {
 		log.Fatal(err)
 	}
-	if err := consumer.Migrate(ctx, pool); err != nil {
-		log.Fatal(err)
-	}
 
 	awsCfg, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
@@ -48,7 +49,8 @@ func main() {
 
 	done := make(chan struct{})
 	go func() {
-		consumer.New(sqs.NewFromConfig(awsCfg), pool, queueURL, store.HandleUser).Run(ctx)
+		h := handler.New(store.New(pool), mail.New(ses.NewFromConfig(awsCfg), from))
+		consumer.NewWithoutDB(sqs.NewFromConfig(awsCfg), queueURL, h.Handle).Run(ctx)
 		close(done)
 	}()
 

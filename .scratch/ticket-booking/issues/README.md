@@ -100,7 +100,7 @@ Easy, self-contained services come first (Event, Waiting Room, Gateway), then me
 | # | Ticket | Blocked by |
 |---|---|---|
 | 30 | [Notification: contact store from user events](../done/30-notification-contact-store-from-user-events.md) | 22, 06 |
-| 31 | [Notification: ticket email on `booking.confirmed`](31-notification-ticket-email-on-booking-confirmed.md) | 30, 06, 22 |
+| 31 | [Notification: ticket email on `booking.confirmed`](../done/31-notification-ticket-email-on-booking-confirmed.md) | 30, 06, 22 |
 | 32 | [Notification: emails for cancellations and payment failures](32-notification-emails-for-cancellations-and-payment-failures.md) | 31 |
 | 33 | [Notification: Dockerfile and compose entry](33-notification-dockerfile-and-compose-entry.md) | 31 |
 

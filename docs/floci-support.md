@@ -13,7 +13,7 @@ Result of `make smoke-tf` (`deploy/terraform/smoke/`) against `floci/floci` with
 | ALB | `aws_lb` (plus VPC and two subnets) | applies, function not checked |
 | ECS cluster | `aws_ecs_cluster` | applies, function not checked |
 | OpenSearch domain | `aws_opensearch_domain` | applies, function not checked |
-| SES identity | `aws_ses_email_identity` | applies, function not checked |
+| SES identity | `aws_ses_email_identity` | applies. Sending works (ticket 31, SES API `VerifyEmailIdentity` and `SendEmail`): an unverified sender gets `MessageRejected`, and `GET /_aws/ses` lists what was sent |
 
 "Applies, function not checked" means `terraform apply` and `destroy` succeed. Nobody has yet sent traffic through the resource. Treat these as API-only until a later ticket proves more.
 

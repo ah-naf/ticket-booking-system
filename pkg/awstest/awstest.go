@@ -1,9 +1,10 @@
-// Package awstest gives tests a throwaway Floci (SNS and SQS). It needs Docker.
+// Package awstest gives tests a throwaway Floci (SNS, SQS and SES). It needs Docker.
 package awstest
 
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -24,6 +26,7 @@ type Floci struct {
 	Config   aws.Config
 	SNS      *sns.Client
 	SQS      *sqs.Client
+	SES      *ses.Client
 }
 
 func New(t *testing.T) *Floci {
@@ -56,6 +59,7 @@ func New(t *testing.T) *Floci {
 		Config:   cfg,
 		SNS:      sns.NewFromConfig(cfg, func(o *sns.Options) { o.BaseEndpoint = aws.String(endpoint) }),
 		SQS:      sqs.NewFromConfig(cfg, func(o *sqs.Options) { o.BaseEndpoint = aws.String(endpoint) }),
+		SES:      ses.NewFromConfig(cfg, func(o *ses.Options) { o.BaseEndpoint = aws.String(endpoint) }),
 	}
 }
 
@@ -164,4 +168,46 @@ func (f *Floci) Depth(t *testing.T, queueURL string) int {
 		n += i
 	}
 	return n
+}
+
+// VerifyEmail marks an address as a verified SES sender. Sending from any other address is rejected.
+func (f *Floci) VerifyEmail(t *testing.T, address string) {
+	t.Helper()
+	if _, err := f.SES.VerifyEmailIdentity(context.Background(), &ses.VerifyEmailIdentityInput{EmailAddress: aws.String(address)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type Email struct {
+	From, Subject, Text, HTML string
+	To                        []string
+}
+
+// SentEmails returns every email SES accepted, read from Floci's own record of them.
+func (f *Floci) SentEmails(t *testing.T) []Email {
+	t.Helper()
+	resp, err := http.Get(f.Endpoint + "/_aws/ses")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Messages []struct {
+			Source      string
+			Destination struct{ ToAddresses []string }
+			Subject     string
+			Body        struct {
+				Text string `json:"text_part"`
+				HTML string `json:"html_part"`
+			}
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	var emails []Email
+	for _, m := range out.Messages {
+		emails = append(emails, Email{From: m.Source, To: m.Destination.ToAddresses, Subject: m.Subject, Text: m.Body.Text, HTML: m.Body.HTML})
+	}
+	return emails
 }

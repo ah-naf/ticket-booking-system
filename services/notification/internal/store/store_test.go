@@ -37,16 +37,7 @@ func updated(email string) contracts.UserUpdated { return contracts.UserUpdated(
 
 func apply(t *testing.T, pool *pgxpool.Pool, env contracts.Envelope) error {
 	t.Helper()
-	ctx := context.Background()
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(ctx)
-	if err := HandleUser(ctx, tx, env); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return New(pool).SaveUser(context.Background(), env)
 }
 
 func mustApply(t *testing.T, pool *pgxpool.Pool, env contracts.Envelope) {
